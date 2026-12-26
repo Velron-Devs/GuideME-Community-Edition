@@ -1,0 +1,300 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.neoforged.moddev'
+    id 'com.gradleup.shadow'
+}
+
+sourceSets {
+    main {
+        // The format of the 3D scenes in a guide exported as a website. Made
+        // from src/main/flatbuffers/scene.fbs with FlatBuffers' compiler, of
+        // the version in gradle.properties: flatc --java --gen-mutable
+        // --gen-generated --java-package-prefix guideme.flatbuffers
+        java.srcDir('src/main/flatbuffers/generated')
+    }
+    // A mod with a guide, to try things in: ./gradlew :neoforge:runGuide
+    testmod
+}
+
+configurations {
+    // The libraries that ship inside the jar, under guideme.internal.shaded.
+    shaded {
+        canBeConsumed = false
+        transitive = false
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+        }
+    }
+    // Not transitive: what these libraries need is already in Minecraft.
+    localImplementation {
+        canBeConsumed = false
+        canBeResolved = false
+        transitive = false
+    }
+    // Only for exporting a guide as a website, and not shipped.
+    guideExportOnly
+    proguard
+
+    compileClasspath.extendsFrom localImplementation, guideExportOnly
+    runtimeClasspath.extendsFrom localImplementation, guideExportOnly
+    testCompileClasspath.extendsFrom localImplementation
+    testRuntimeClasspath.extendsFrom localImplementation
+}
+
+dependencies {
+    api(project(':markdown')) { transitive = false }
+    shaded project(':markdown')
+
+    [
+            "io.methvin:directory-watcher:${directory_watcher_version}",
+            "org.yaml:snakeyaml:${snakeyaml_version}",
+            "com.google.flatbuffers:flatbuffers-java:${flatbuffers_version}",
+            *['core', 'analysis-common', 'queryparser', 'facet', 'queries', 'highlighter', 'memory']
+                    .collect { "org.apache.lucene:lucene-${it}:${lucene_version}" }
+    ].each { library ->
+        localImplementation(library) { transitive = false }
+        shaded library
+    }
+
+    guideExportOnly "org.bytedeco:ffmpeg-platform:${ffmpeg_version}"
+    proguard "com.guardsquare:proguard-base:${proguard_version}"
+
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation platform("org.assertj:assertj-bom:${assertj_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+    testImplementation 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.assertj:assertj-core'
+    testImplementation 'org.awaitility:awaitility:4.3.0'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.12.0'
+    testImplementation "net.neoforged:testframework:${neo_version}"
+
+    testmodRuntimeOnly sourceSets.main.output
+}
+
+def testmodGuide = file('src/testmod/resources/assets/testmod/guides/testmod/guide').absolutePath
+
+neoForge {
+    enable {
+        version = neo_version
+        enabledSourceSets = [sourceSets.main, sourceSets.testmod]
+    }
+    validateAccessTransformers = true
+
+    // The same file common/ compiles with (see common/build.gradle).
+    def at = project(':common').file('src/main/resources/META-INF/accesstransformer.cfg')
+    if (at.exists()) {
+        accessTransformers.from(at.absolutePath)
+    }
+
+    if (project.hasProperty('parchment_mappings_version')) {
+        parchment {
+            mappingsVersion = parchment_mappings_version
+            minecraftVersion = parchment_minecraft_version
+        }
+    }
+
+    mods {
+        guideme {
+            sourceSet sourceSets.main
+        }
+        testmod {
+            sourceSet sourceSets.testmod
+        }
+        guidemetest {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.test
+        }
+    }
+
+    runs {
+        configureEach {
+            // No IntelliJ "Application" run configurations: those launch the
+            // game outside Gradle, so after a clean they lose
+            // clientRunVmArgs.txt and need :neoforge:prepareClientRun by
+            // hand. The runs are started as Gradle tasks instead
+            // (:neoforge:runClient, runServer...), as Fabric's are, which
+            // prepare everything themselves.
+            disableIdeRun()
+            loadedMods = [mods.guideme, mods.testmod]
+            sourceSet = sourceSets.testmod
+            additionalRuntimeClasspathConfiguration.extendsFrom configurations.shaded, configurations.guideExportOnly
+            // The test mod's guide reloads as its files are saved.
+            systemProperty 'guideme.testmod.guide.sources', testmodGuide
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+
+        // run/<minecraft>/<loader>/<side> at the root, as in fabric/: run/
+        // is not in git, so every branch shares it, and versions and loaders
+        // must never mix mods or worlds.
+        client {
+            client()
+            gameDirectory = rootProject.file("run/${minecraft_version}/neoforge/client")
+        }
+
+        // Straight into the test mod's guide.
+        guide {
+            client()
+            gameDirectory = rootProject.file("run/${minecraft_version}/neoforge/client")
+            systemProperty 'guideme.showOnStartup', 'testmod:guide'
+        }
+
+        // To join from the client run, set online-mode=false in its
+        // server.properties: the client run has no account.
+        server {
+            server()
+            programArgument '--nogui'
+            gameDirectory = rootProject.file("run/${minecraft_version}/neoforge/server")
+        }
+
+        // ./gradlew :neoforge:runData writes into common/src/generated/resources,
+        // which ships in both loaders' jars (see common/build.gradle). So keep
+        // NeoForge-only data out of it: Fabric ignores a recipe's
+        // neoforge:conditions and loads the recipe regardless.
+        data {
+            data()
+            gameDirectory = rootProject.file("run/${minecraft_version}/neoforge/data")
+            programArguments.addAll('--mod', mod_id, '--all',
+                    '--output', rootProject.file('common/src/generated/resources/').absolutePath,
+                    // rootProject: inside a run, project() means a run
+                    // dependency, not a Gradle project.
+                    '--existing', rootProject.file('common/src/main/resources/').absolutePath)
+        }
+    }
+
+    unitTest {
+        enable()
+        testedMod = mods.guidemetest
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.addAll('-Xmaxerrs', '9999')
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    systemProperty 'guideme.testmod.guide.sources', testmodGuide
+}
+
+// The jar is built in three steps, as the official one:
+// 1. jar: GuideME's own classes (-plain).
+tasks.named('jar', Jar) {
+    archiveClassifier = 'plain'
+}
+
+// 2. shadowJar: adds the libraries, moved to a package of their own so that
+//    they never clash with another mod's copy (-shadow).
+shadow {
+    addShadowVariantIntoJavaComponent = false
+}
+tasks.named('shadowJar') {
+    archiveClassifier = 'shadow'
+    configurations = [project.configurations.shaded]
+    from(rootProject.file('markdown/LICENSE')) {
+        rename { 'LICENSE_guideme-markdown' }
+    }
+    exclude 'META-INF/maven/**'
+    // Every library brings some; Lucene finds its parts through them.
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    mergeServiceFiles()
+
+    [
+            'io.methvin'            : 'methvin',
+            'org.yaml.snakeyaml'    : 'snakeyaml',
+            'com.google.flatbuffers': 'flatbuffers',
+            'org.apache.lucene'     : 'lucene',
+            'org.tartarus.snowball' : 'snowball'
+    ].each { from, to -> relocate(from, "guideme.internal.shaded.${to}") }
+}
+
+// 3. shrinkJar: ProGuard takes out what GuideME does not use of them. This is
+//    the mod's jar. Every public class of GuideME's own packages is kept: the
+//    list is made here, since the libraries are under guideme.* too by now.
+def proguardConfig = tasks.register('generateProguardConfig') {
+    def template = file('proguard.conf')
+    def sources = [project(':common').file('src/main/java'), file('src/main/java')].findAll { it.exists() }
+    def output = layout.buildDirectory.file('generated/proguard.conf')
+    inputs.file(template)
+    inputs.files(sources)
+    outputs.file(output)
+    doLast {
+        def packages = new TreeSet<String>()
+        sources.each { folder ->
+            folder.eachFileRecurse(groovy.io.FileType.FILES) { source ->
+                if (source.name.endsWith('.java')) {
+                    packages << folder.toPath().relativize(source.parentFile.toPath()).join('.')
+                }
+            }
+        }
+        output.get().asFile.text = template.text + '\n' + packages.collect {
+            "-keep public class ${it}.* {\n  public <methods>;\n  public <fields>;\n}\n"
+        }.join('')
+    }
+}
+
+def modJar = layout.buildDirectory.file("libs/${base.archivesName.get()}-${version}.jar")
+def shrinkJar = tasks.register('shrinkJar', JavaExec) {
+    description = "Builds the mod's jar: takes unused library code out of shadowJar's."
+    group = 'build'
+    classpath = configurations.proguard
+    mainClass = 'proguard.ProGuard'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+
+    def input = tasks.named('shadowJar').flatMap { it.archiveFile }
+    def libraries = objects.fileCollection().from(configurations.compileClasspath)
+    def jdk = javaLauncher.map { it.metadata.installationPath }
+    inputs.file(input)
+    inputs.files(libraries).withNormalizer(ClasspathNormalizer)
+    inputs.files(proguardConfig)
+    outputs.file(modJar)
+    def config = proguardConfig.map { it.outputs.files.singleFile }
+    def output = modJar
+    argumentProviders.add({
+        def quoted = { "'${it}'".toString() }
+        ['-include', quoted(config.get()),
+         '-injars', quoted(input.get().asFile),
+         '-outjars', quoted(output.get().asFile),
+         '-libraryjars', quoted(new File(jdk.get().asFile, 'jmods')),
+         *libraries.files.findAll { it.exists() }.collectMany { ['-libraryjars', quoted(it)] }]
+    } as CommandLineArgumentProvider)
+}
+tasks.named('assemble') { dependsOn shrinkJar }
+
+// What other mods get from Maven, to compile and to run: the finished jar
+// alone, with nothing to download besides it.
+['apiElements', 'runtimeElements'].each { name ->
+    configurations.named(name) {
+        extendsFrom = []
+        outgoing {
+            artifacts.clear()
+            variants.clear()
+            artifact(modJar) { builtBy shrinkJar }
+        }
+    }
+}
+
+tasks.named('javadoc', Javadoc) {
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+    exclude '**/*Internal.*', '**/*Internal$*.*', '**/internal/**'
+}
+
+// For mods the dev runs need but the published jar must not depend on (a
+// recipe viewer, a mod to test compatibility with), as in the MDK. Unlike
+// runtimeOnly, nothing here ends up in the published metadata. Loom has the
+// same built in on Fabric (localRuntime, and modLocalRuntime on 1.21.x).
+// localRuntime "maven.modrinth:jei:<version>"
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+// Regenerates neoforge.mods.toml on every IDE sync, as the MDK does.
+neoForge.ideSyncTask tasks.named('generateModMetadata')
+
+// The mcgradleconventions loader attribute (see multiloader-common.gradle)
+// on ModDevGradle's jar-in-jar configurations too.
+sourceSets.configureEach { markLoader(it.getTaskName(null, 'jarJar')) }

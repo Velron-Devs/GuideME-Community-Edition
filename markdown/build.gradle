@@ -1,0 +1,46 @@
+// GuideME's Markdown parser: plain Java, with no Minecraft. It ships inside
+// GuideME's jar.
+plugins {
+    id 'java-library'
+}
+
+group = mod_group_id
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version)
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // The ones Minecraft brings.
+    implementation 'org.slf4j:slf4j-api:1.7.36'
+    implementation 'com.google.code.gson:gson:2.10'
+
+    compileOnly 'org.jetbrains:annotations:23.0.0'
+
+    testCompileOnly 'org.jetbrains:annotations:23.0.0'
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.14.2'
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:1.7.36'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll('-Xmaxerrs', '9999')
+}
+
+tasks.named('jar', Jar) {
+    // Loaded as a library, not as a mod, when it is not inside GuideME's jar.
+    manifest.attributes('FMLModType': 'LIBRARY')
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+}
