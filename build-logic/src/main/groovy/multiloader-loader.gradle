@@ -17,11 +17,14 @@ configurations {
 }
 
 dependencies {
-    // Lets the IDE see common/'s classes from the loader module. The build
-    // itself compiles the sources below, not this jar.
-    compileOnly(project(':common')) {
-        attributes {
-            attribute(Attribute.of('io.github.mcgradleconventions.loader', String), 'common')
+    // Lets the IDE see common/'s classes from the loader module and its tests,
+    // which compileOnly alone does not reach. The build itself compiles the
+    // sources below, not this jar.
+    ['compileOnly', 'testCompileOnly'].each { configuration ->
+        add(configuration, project(':common')) {
+            attributes {
+                attribute(Attribute.of('io.github.mcgradleconventions.loader', String), 'common')
+            }
         }
     }
     commonJava project(path: ':common', configuration: 'commonJava')

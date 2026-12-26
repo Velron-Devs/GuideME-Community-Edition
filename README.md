@@ -8,7 +8,7 @@ It keeps the official mod's id (`guideme`), packages and API, so mods made for G
 
 | Loader | State |
 |---|---|
-| NeoForge | The official code, with only small cleanups. Players can use the [official GuideME](https://modrinth.com/mod/guideme). |
+| NeoForge | The official code, split between `common/` and `neoforge/`. It works the same. Players can use the [official GuideME](https://modrinth.com/mod/guideme). |
 | Fabric | Not started. |
 
 ## Layout
@@ -18,9 +18,11 @@ One branch per Minecraft version (`NeoFabric/1.21.1`), on the [MultiLoader NeoFa
 | Folder | What goes there |
 |---|---|
 | `markdown/` | The Markdown parser: plain Java, without Minecraft. |
-| `common/` | What both loaders share. It has no loader on its classpath, so using one fails to compile. For now it only has the textures, texts and other resources. |
-| `neoforge/` | The code, until it moves to `common/`. `src/testmod` is a small mod with a guide to try things in. |
+| `common/` | Nearly everything: what both loaders share. It has no loader on its classpath, so using one fails to compile. |
+| `neoforge/` | Its entry points, events, settings and data generators, and what each loader does its own way. `src/testmod` is a small mod with a guide to try things in. |
 | `build-logic/` | The Gradle plugins the modules share. |
+
+`common/` reaches what each loader does its own way through two interfaces, `IPlatformHelper` and `IClientPlatformHelper` (in `guideme.internal.platform.services`), which each loader module implements. For classes that need methods with the loader's own types, such as `RenderContext`, each loader module also has its own version of the interfaces in `common/src/stubs`, which only `common/` compiles against.
 
 ## Building
 

@@ -1,0 +1,148 @@
+package guideme.internal.neoforge;
+
+import guideme.internal.GuideME;
+import guideme.internal.GuideMEClient;
+import guideme.internal.GuideOnStartup;
+import guideme.internal.GuideReloadListener;
+import guideme.internal.command.GuideClientCommand;
+import guideme.internal.command.StructureCommands;
+import guideme.internal.hotkey.OpenGuideHotkey;
+import guideme.internal.item.GuideItem;
+import guideme.internal.neoforge.data.GuideMELanguageProvider;
+import guideme.internal.neoforge.data.GuideMEModelProvider;
+import guideme.internal.neoforge.item.GuideItemDispatchModelLoader;
+import guideme.render.GuiAssets;
+import guideme.scene.GuidebookLevelRenderer;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.LoadingOverlay;
+import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ModelEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.data.event.GatherDataEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
+
+@Mod(value = GuideME.MOD_ID, dist = Dist.CLIENT)
+public class GuideMENeoForgeClient {
+    public GuideMENeoForgeClient(ModContainer modContainer, IEventBus modBus) {
+        var clientConfig = new NeoForgeClientConfig();
+        var client = new GuideMEClient(clientConfig);
+
+        modContainer.registerConfig(ModConfig.Type.CLIENT, clientConfig.spec, "guideme.toml");
+
+        modBus.addListener(RegisterEvent.class, e -> {
+            if (e.getRegistryKey() == Registries.SOUND_EVENT) {
+                Registry.register(BuiltInRegistries.SOUND_EVENT, GuideMEClient.GUIDE_CLICK_ID,
+                        GuideMEClient.GUIDE_CLICK_EVENT);
+            }
+        });
+        modBus.addListener(this::gatherData);
+        modBus.addListener(this::registerHotkeys);
+
+        NeoForge.EVENT_BUS.addListener(this::registerClientCommands);
+        NeoForge.EVENT_BUS.addListener(this::registerCommands);
+        modBus.addListener(this::resetSprites);
+
+        NeoForge.EVENT_BUS.addListener((ItemTooltipEvent evt) -> OpenGuideHotkey.handleTooltip(
+                evt.getEntity(), evt.getItemStack(), evt.getFlags(), evt.getToolTip()));
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post evt) -> OpenGuideHotkey.onClientTickEnd());
+
+        modBus.addListener((ModelEvent.RegisterAdditional e) -> {
+            e.register(new ModelResourceLocation(GuideItem.BASE_MODEL_ID, ModelResourceLocation.STANDALONE_VARIANT));
+        });
+        modBus.addListener((ModelEvent.RegisterGeometryLoaders e) -> e.register(
+                GuideItemDispatchModelLoader.ID, new GuideItemDispatchModelLoader()));
+
+        modBus.addListener((RegisterClientReloadListenersEvent evt) -> {
+            evt.registerReloadListener(new GuideReloadListener());
+        });
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre evt) -> client.tick());
+        modBus.addListener((ModelEvent.BakingCompleted e) -> GuidebookLevelRenderer.freeMeshCaches());
+
+        var screenReplacer = GuideOnStartup.createScreenReplacer();
+        if (screenReplacer != null) {
+            NeoForge.EVENT_BUS.addListener((ScreenEvent.Opening e) -> {
+                var newScreen = screenReplacer.apply(e.getNewScreen());
+                if (newScreen != e.getNewScreen()) {
+                    e.setNewScreen(newScreen);
+                }
+            });
+        }
+
+        modContainer.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+    }
+
+    private void resetSprites(TextureAtlasStitchedEvent event) {
+        if (event.getAtlas().location().equals(GuiAssets.GUI_SPRITE_ATLAS)) {
+            GuiAssets.resetSprites();
+        }
+    }
+
+    private void registerHotkeys(RegisterKeyMappingsEvent e) {
+        e.register(OpenGuideHotkey.getHotkey());
+    }
+
+    private void registerClientCommands(RegisterClientCommandsEvent evt) {
+        var dispatcher = evt.getDispatcher();
+        GuideClientCommand.register(dispatcher);
+    }
+
+    // These are meant for command blocks only usable in single player
+    private void registerCommands(RegisterCommandsEvent event) {
+        StructureCommands.register(event.getDispatcher());
+    }
+
+    private void gatherData(GatherDataEvent event) {
+        var gen = event.getGenerator();
+        var packOutput = gen.getPackOutput();
+        gen.addProvider(event.includeClient(), new GuideMELanguageProvider(packOutput));
+        gen.addProvider(event.includeClient(), new GuideMEModelProvider(packOutput, event.getExistingFileHelper()));
+    }
+
+    /**
+     * Returns a future that resolves when the client finished starting up.
+     */
+    public static CompletableFuture<Minecraft> afterClientStart(IEventBus modEventBus) {
+        var future = new CompletableFuture<Minecraft>();
+
+        modEventBus.addListener((FMLClientSetupEvent evt) -> {
+            var client = Minecraft.getInstance();
+            CompletableFuture<?> reload;
+
+            if (client.getOverlay() instanceof LoadingOverlay loadingOverlay) {
+                reload = loadingOverlay.reload.done();
+            } else {
+                reload = CompletableFuture.completedFuture(null);
+            }
+
+            reload.whenCompleteAsync((o, throwable) -> {
+                if (throwable != null) {
+                    future.completeExceptionally(throwable);
+                } else {
+                    future.complete(client);
+                }
+            }, client);
+        });
+
+        return future;
+    }
+}

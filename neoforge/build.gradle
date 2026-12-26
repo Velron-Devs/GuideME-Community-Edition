@@ -5,13 +5,6 @@ plugins {
 }
 
 sourceSets {
-    main {
-        // The format of the 3D scenes in a guide exported as a website. Made
-        // from src/main/flatbuffers/scene.fbs with FlatBuffers' compiler, of
-        // the version in gradle.properties: flatc --java --gen-mutable
-        // --gen-generated --java-package-prefix guideme.flatbuffers
-        java.srcDir('src/main/flatbuffers/generated')
-    }
     // A mod with a guide, to try things in: ./gradlew :neoforge:runGuide
     testmod
 }
