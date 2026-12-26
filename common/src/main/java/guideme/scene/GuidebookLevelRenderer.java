@@ -13,6 +13,7 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import guideme.color.LightDarkMode;
 import guideme.internal.platform.ClientServices;
 import guideme.internal.platform.services.SceneBlockModel;
+import guideme.internal.platform.services.SpriteRecorder;
 import guideme.scene.annotation.InWorldAnnotation;
 import guideme.scene.annotation.InWorldAnnotationRenderer;
 import guideme.scene.level.GuidebookLevel;
@@ -33,6 +34,7 @@ import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
@@ -147,6 +149,9 @@ public class GuidebookLevelRenderer {
         lightTransform.transform(lightDirection);
 
         Lighting.setupLevel();
+
+        // Render types only turn this off, and expect it to be on. It can be off when exporting a guide.
+        RenderSystem.enableCull();
 
         renderContent(level, buffers, meshCache);
 
@@ -328,14 +333,18 @@ public class GuidebookLevelRenderer {
      * to it), which lets us record their sprites.
      */
     private record SpriteRecordingVertexConsumer(VertexConsumer delegate,
-            SceneMeshCache meshCache) implements LoaderVertexConsumer {
+            SceneMeshCache meshCache) implements LoaderVertexConsumer, SpriteRecorder {
         @Override
-        public void putBulkData(PoseStack.Pose pose, BakedQuad quad, float[] brightness, float red, float green,
-                float blue, float alpha, int[] lightmap, int packedOverlay, boolean readExistingColor) {
-            var sprite = quad.getSprite();
+        public void recordSprite(TextureAtlasSprite sprite) {
             if (sprite.contents().animatedTexture != null) {
                 meshCache.addAnimatedSprite(sprite);
             }
+        }
+
+        @Override
+        public void putBulkData(PoseStack.Pose pose, BakedQuad quad, float[] brightness, float red, float green,
+                float blue, float alpha, int[] lightmap, int packedOverlay, boolean readExistingColor) {
+            recordSprite(quad.getSprite());
             delegate.putBulkData(pose, quad, brightness, red, green, blue, alpha, lightmap, packedOverlay,
                     readExistingColor);
         }

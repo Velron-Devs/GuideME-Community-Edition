@@ -1,8 +1,6 @@
 package guideme.internal.fabric.platform;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import guideme.internal.platform.services.IClientPlatformHelper;
 import guideme.internal.platform.services.SceneBlockModel;
 import guideme.scene.level.GuidebookLevel;
@@ -13,9 +11,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderHandlerRegistry;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ItemBlockRenderTypes;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
@@ -52,25 +47,11 @@ public class FabricClientPlatformHelper implements IClientPlatformHelper {
 
     @Override
     public SceneBlockModel getBlockModel(GuidebookLevel level, BlockPos pos, BlockState blockState, BakedModel model) {
-        return new FabricSceneBlockModel(level, pos.immutable(), blockState);
+        return new FabricSceneBlockModel(level, pos.immutable(), blockState, model);
     }
 
     @Override
     public void onEntityAdded(Entity entity) {
         // Only NeoForge tells the entity
-    }
-
-    private record FabricSceneBlockModel(GuidebookLevel level, BlockPos pos,
-            BlockState blockState) implements SceneBlockModel {
-        @Override
-        public Iterable<RenderType> getRenderTypes() {
-            return List.of(ItemBlockRenderTypes.getChunkRenderType(blockState));
-        }
-
-        @Override
-        public void render(RenderType renderType, PoseStack poseStack, VertexConsumer consumer) {
-            Minecraft.getInstance().getBlockRenderer().renderBatched(blockState, pos, level, poseStack, consumer, true,
-                    level.random);
-        }
     }
 }

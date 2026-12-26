@@ -9,7 +9,7 @@ It keeps the official mod's id (`guideme`), packages and API, so mods made for G
 | Loader | State |
 |---|---|
 | NeoForge | The official code, split between `common/` and `neoforge/`. It works the same. Players can use the [official GuideME](https://modrinth.com/mod/guideme). |
-| Fabric | In progress. Guides open with their text, pictures, recipes, search and 3D scenes, and the guide item, the key and the commands work. Exporting a guide as a website is missing. It needs [Fabric API](https://modrinth.com/mod/fabric-api); [Mod Menu](https://modrinth.com/mod/modmenu) opens its settings. |
+| Fabric | It has everything the NeoForge version has, also with Sodium. It needs [Fabric API](https://modrinth.com/mod/fabric-api); [Mod Menu](https://modrinth.com/mod/modmenu) opens its settings. |
 
 ## Layout
 
