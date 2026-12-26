@@ -9,7 +9,7 @@ It keeps the official mod's id (`guideme`), packages and API, so mods made for G
 | Loader | State |
 |---|---|
 | NeoForge | The official code, split between `common/` and `neoforge/`. It works the same. Players can use the [official GuideME](https://modrinth.com/mod/guideme). |
-| Fabric | Not started. |
+| Fabric | In progress. Guides open with their text, pictures, recipes, search and 3D scenes, and the guide item, the key and the commands work. Exporting a guide as a website is missing. It needs [Fabric API](https://modrinth.com/mod/fabric-api); [Mod Menu](https://modrinth.com/mod/modmenu) opens its settings. |
 
 ## Layout
 
@@ -18,21 +18,24 @@ One branch per Minecraft version (`NeoFabric/1.21.1`), on the [MultiLoader NeoFa
 | Folder | What goes there |
 |---|---|
 | `markdown/` | The Markdown parser: plain Java, without Minecraft. |
-| `common/` | Nearly everything: what both loaders share. It has no loader on its classpath, so using one fails to compile. |
-| `neoforge/` | Its entry points, events, settings and data generators, and what each loader does its own way. `src/testmod` is a small mod with a guide to try things in. |
+| `common/` | Nearly everything: what both loaders share. It has no loader on its classpath, so using one fails to compile. `src/testmod` is a small mod with a guide to try things in. |
+| `neoforge/` | Its entry points, events and settings, and what each loader does its own way. The data generators and the unit tests are here too. |
+| `fabric/` | The same for Fabric, with mixins for the events that Fabric API does not have. |
 | `build-logic/` | The Gradle plugins the modules share. |
 
 `common/` reaches what each loader does its own way through two interfaces, `IPlatformHelper` and `IClientPlatformHelper` (in `guideme.internal.platform.services`), which each loader module implements. For classes that need methods with the loader's own types, such as `RenderContext`, each loader module also has its own version of the interfaces in `common/src/stubs`, which only `common/` compiles against.
+
+A change to `common/`'s `META-INF/accesstransformer.cfg` needs the same change in `guideme.accesswidener`, which is what Fabric reads.
 
 ## Building
 
 Gradle runs on Java 25 and compiles for Java 21; it downloads both if they are missing.
 
-- `./gradlew build`: the jar, in `neoforge/build/libs`, with the unit tests and the code style check. The mod is the one without `-plain`, `-shadow`, `-sources` or `-javadoc`.
+- `./gradlew build`: the jars, in `fabric/build/libs` and `neoforge/build/libs`, with the unit tests and the code style check. The mod is the one without `-shadow`, `-sources` or `-javadoc`.
 - `./gradlew spotlessApply`: fixes the code style.
-- `./gradlew :neoforge:runGuide`: the game, straight into the test mod's guide; `runClient` and `runServer` start it normally.
+- `./gradlew :fabric:runGuide` or `:neoforge:runGuide`: the game, straight into the test mod's guide; `runClient` and `runServer` start it normally.
 - `./gradlew :neoforge:runData`: regenerates `common/src/generated`.
-- `./gradlew publishToMavenLocal`: for another mod on this computer to use it, as `io.github.velron-devs:guideme-neoforge:<mod_version>+mc<minecraft_version>`.
+- `./gradlew publishToMavenLocal`: for another mod on this computer to use it, as `io.github.velron-devs:guideme-<loader>:<mod_version>+mc<minecraft_version>`.
 
 ## Bringing changes from GuideME
 

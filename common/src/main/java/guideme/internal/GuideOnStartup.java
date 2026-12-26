@@ -17,11 +17,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.ReloadableServerResources;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.repository.PackRepository;
-import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.world.flag.FeatureFlagSet;
-import net.minecraft.world.level.validation.DirectoryValidator;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -122,9 +119,7 @@ public final class GuideOnStartup {
         try {
             var layeredAccess = RegistryLayer.createRegistryAccess();
 
-            PackRepository packRepository = new PackRepository(
-                    new ServerPacksSource(new DirectoryValidator(path -> false)));
-            Services.PLATFORM.addModDataPacks(packRepository);
+            var packRepository = Services.PLATFORM.createDataPackRepository();
             packRepository.reload();
             packRepository.setSelected(packRepository.getAvailableIds());
 

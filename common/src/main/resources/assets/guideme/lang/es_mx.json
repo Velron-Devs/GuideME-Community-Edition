@@ -45,6 +45,7 @@
   "guideme.configuration.guide": "Guías",
   "guideme.configuration.ignoreTranslatedGuides": "Ignorar las traducciones de las guías",
   "guideme.configuration.ignoreTranslatedGuides.tooltip": "Carga siempre la versión original de las guías de GuideME, sin importar el idioma seleccionado en la interfaz",
+  "guideme.configuration.hideMissingRecipeErrors": "Ocultar los errores de recetas no encontradas",
 
   "guideme.configuration.debug": "Depuración",
   "guideme.configuration.debug.tooltip": "Ajustes avanzados de depuración para el desarrollo de guías",

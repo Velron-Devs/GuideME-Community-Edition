@@ -1,0 +1,121 @@
+// Applied by each loader, after com.gradleup.shadow: puts the libraries GuideME
+// uses inside its jar.
+plugins {
+    id 'guideme-libraries'
+}
+
+configurations {
+    // The libraries that ship inside the jar, under guideme.internal.shaded.
+    shaded {
+        canBeConsumed = false
+        transitive = false
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+        }
+    }
+    // Only for exporting a guide as a website, and not shipped.
+    guideExportOnly
+    proguard
+
+    compileClasspath.extendsFrom guideExportOnly
+    runtimeClasspath.extendsFrom localImplementation, guideExportOnly
+    testCompileClasspath.extendsFrom localImplementation
+    testRuntimeClasspath.extendsFrom localImplementation
+}
+
+dependencies {
+    api(project(':markdown')) { transitive = false }
+    shaded project(':markdown')
+    guidemeLibraries.each { shaded it }
+
+    guideExportOnly "org.bytedeco:ffmpeg-platform:${ffmpeg_version}"
+    proguard "com.guardsquare:proguard-base:${proguard_version}"
+}
+
+// The jar is built in three steps, as the official one:
+// 1. jar: GuideME's own classes (-plain).
+tasks.named('jar', Jar) {
+    archiveClassifier = 'plain'
+}
+
+// 2. shadowJar: adds the libraries, moved to a package of their own so that
+//    they never clash with another mod's copy (-shadow).
+shadow {
+    addShadowVariantIntoJavaComponent = false
+}
+tasks.named('shadowJar') {
+    archiveClassifier = 'shadow'
+    configurations = [project.configurations.shaded]
+    from(rootProject.file('markdown/LICENSE')) {
+        rename { 'LICENSE_guideme-markdown' }
+    }
+    exclude 'META-INF/maven/**'
+    // Every library brings some; Lucene finds its parts through them.
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    mergeServiceFiles()
+
+    [
+            'io.methvin'            : 'methvin',
+            'org.yaml.snakeyaml'    : 'snakeyaml',
+            'com.google.flatbuffers': 'flatbuffers',
+            'org.apache.lucene'     : 'lucene',
+            'org.tartarus.snowball' : 'snowball'
+    ].each { from, to -> relocate(from, "guideme.internal.shaded.${to}") }
+}
+
+// 3. shrinkJar: ProGuard takes out what GuideME does not use of them. On
+//    NeoForge this is the mod's jar; Fabric still has to remap it, and says
+//    where to put it with shrunkJar. Every public class of GuideME's own
+//    packages is kept: the list is made here, since the libraries are under
+//    guideme.* too by now.
+def proguardConfig = tasks.register('generateProguardConfig') {
+    def template = rootProject.file('gradle/proguard.conf')
+    def sources = [project(':common').file('src/main/java'), file('src/main/java')].findAll { it.exists() }
+    def output = layout.buildDirectory.file('generated/proguard.conf')
+    inputs.file(template)
+    inputs.files(sources)
+    outputs.file(output)
+    doLast {
+        def packages = new TreeSet<String>()
+        sources.each { folder ->
+            folder.eachFileRecurse(groovy.io.FileType.FILES) { source ->
+                if (source.name.endsWith('.java')) {
+                    packages << folder.toPath().relativize(source.parentFile.toPath()).join('.')
+                }
+            }
+        }
+        output.get().asFile.text = template.text + '\n' + packages.collect {
+            "-keep public class ${it}.* {\n  public <methods>;\n  public <fields>;\n}\n"
+        }.join('')
+    }
+}
+
+def shrunkJar = objects.fileProperty()
+        .convention(layout.buildDirectory.file("libs/${base.archivesName.get()}-${version}.jar"))
+ext.shrunkJar = shrunkJar
+def shrinkJar = tasks.register('shrinkJar', JavaExec) {
+    description = "Takes unused library code out of shadowJar's jar."
+    group = 'build'
+    classpath = configurations.proguard
+    mainClass = 'proguard.ProGuard'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+
+    def input = tasks.named('shadowJar').flatMap { it.archiveFile }
+    def libraries = objects.fileCollection().from(configurations.compileClasspath)
+    def jdk = javaLauncher.map { it.metadata.installationPath }
+    inputs.file(input)
+    inputs.files(libraries).withNormalizer(ClasspathNormalizer)
+    inputs.files(proguardConfig)
+    outputs.file(shrunkJar)
+    def config = proguardConfig.map { it.outputs.files.singleFile }
+    def output = shrunkJar
+    argumentProviders.add({
+        def quoted = { "'${it}'".toString() }
+        ['-include', quoted(config.get()),
+         '-injars', quoted(input.get().asFile),
+         '-outjars', quoted(output.get().asFile),
+         '-libraryjars', quoted(new File(jdk.get().asFile, 'jmods')),
+         *libraries.files.findAll { it.exists() }.collectMany { ['-libraryjars', quoted(it)] }]
+    } as CommandLineArgumentProvider)
+}

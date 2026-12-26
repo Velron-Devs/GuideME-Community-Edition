@@ -275,6 +275,12 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
             return null;
         }
 
+        // On Fabric, a mod's resource pack has the mod's id
+        var modName = Services.PLATFORM.getModDisplayName(sourcePackId);
+        if (modName.isPresent()) {
+            return modName.get();
+        }
+
         var pack = Minecraft.getInstance().getResourcePackRepository().getPack(sourcePackId);
         if (pack != null) {
             return pack.getDescription().getString();

@@ -39,7 +39,8 @@ includeBuild('build-logic')
 
 // One module per loader, plus what they share, and the Markdown parser, which
 // is plain Java. common/ should hold nearly everything; each loader module adds
-// only its entry point and the glue to that loader's events. There is no fabric/ yet.
+// only its entry point and the glue to that loader's events.
 include('markdown')
 include('common')
+include('fabric')
 include('neoforge')

@@ -3,6 +3,7 @@
 // compile instead of failing on the other loader at runtime.
 plugins {
     id 'multiloader-common'
+    id 'guideme-libraries'
     id 'net.neoforged.moddev'
 }
 
@@ -19,7 +20,7 @@ neoForge {
 
     // Applied automatically if the file exists. NeoForge reads it from
     // META-INF/accesstransformer.cfg; Fabric needs the same changes as an
-    // access widener (see fabric/build.gradle).
+    // access widener, guideme.accesswidener.
     def at = file('src/main/resources/META-INF/accesstransformer.cfg')
     if (at.exists()) {
         accessTransformers.from(at.absolutePath)
@@ -33,27 +34,9 @@ neoForge {
     }
 }
 
-// Not transitive: what these libraries need is already in Minecraft. They ship
-// inside each loader's jar (see neoforge/build.gradle).
-configurations {
-    localImplementation {
-        canBeConsumed = false
-        canBeResolved = false
-        transitive = false
-    }
-    compileClasspath.extendsFrom localImplementation
-}
-
 dependencies {
     compileOnly sourceSets.stubs.output
     compileOnly(project(':markdown')) { transitive = false }
-    [
-            "io.methvin:directory-watcher:${directory_watcher_version}",
-            "org.yaml:snakeyaml:${snakeyaml_version}",
-            "com.google.flatbuffers:flatbuffers-java:${flatbuffers_version}",
-            *['core', 'analysis-common', 'queryparser', 'facet', 'queries', 'highlighter', 'memory']
-                    .collect { "org.apache.lucene:lucene-${it}:${lucene_version}" }
-    ].each { localImplementation(it) { transitive = false } }
     // Only for exporting a guide as a website, and not shipped.
     compileOnly "org.bytedeco:ffmpeg-platform:${ffmpeg_version}"
 

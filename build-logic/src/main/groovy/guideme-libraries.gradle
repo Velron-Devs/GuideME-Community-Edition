@@ -1,0 +1,29 @@
+// Applied by common/ and by each loader: the libraries GuideME is compiled
+// against and that ship inside its jar (see guideme-jar.gradle).
+plugins {
+    id 'java-library'
+}
+
+ext.guidemeLibraries = [
+        "io.methvin:directory-watcher:${directory_watcher_version}",
+        "org.yaml:snakeyaml:${snakeyaml_version}",
+        "com.google.flatbuffers:flatbuffers-java:${flatbuffers_version}",
+        *['core', 'analysis-common', 'queryparser', 'facet', 'queries', 'highlighter', 'memory']
+                .collect { "org.apache.lucene:lucene-${it}:${lucene_version}" }
+].collect { it.toString() }
+
+configurations {
+    // Not transitive: what these libraries need is already in Minecraft.
+    localImplementation {
+        canBeConsumed = false
+        canBeResolved = false
+        transitive = false
+    }
+    compileClasspath.extendsFrom localImplementation
+}
+
+dependencies {
+    guidemeLibraries.each { library ->
+        localImplementation(library) { transitive = false }
+    }
+}

@@ -51,7 +51,7 @@ class PageCompilerTest {
         var jarPath = Paths.get(url.toURI());
         var current = jarPath.getParent();
         while (current != null) {
-            var guidebookFolder = current.resolve("src/testmod/resources/assets/testmod/guides/testmod/guide");
+            var guidebookFolder = current.resolve("common/src/testmod/resources/assets/testmod/guides/testmod/guide");
             if (Files.isDirectory(guidebookFolder) && Files.exists(guidebookFolder.resolve("index.md"))) {
                 return guidebookFolder;
             }

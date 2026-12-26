@@ -9,8 +9,10 @@ import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.validation.DirectoryValidator;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
@@ -45,9 +47,11 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
-    public void addModDataPacks(PackRepository packRepository) {
+    public PackRepository createDataPackRepository() {
+        var packRepository = new PackRepository(new ServerPacksSource(new DirectoryValidator(path -> false)));
         // This fires AddPackFindersEvent but it's probably ok.
         ResourcePackLoader.populatePackRepository(packRepository, PackType.SERVER_DATA, true);
+        return packRepository;
     }
 
     @Override

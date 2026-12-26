@@ -28,9 +28,9 @@ public interface IPlatformHelper {
     Component getFluidDisplayName(Fluid fluid);
 
     /**
-     * Adds the data packs that ship with mods.
+     * @return The data packs of Minecraft and of the mods, to load them without a world.
      */
-    void addModDataPacks(PackRepository packRepository);
+    PackRepository createDataPackRepository();
 
     /**
      * @return The registries loaded from data packs, including the ones added by mods.

@@ -5,6 +5,7 @@
   "guideme.configuration.fullWidthLayout": "Full Width Layout",
   "guideme.configuration.gui": "User Interface",
   "guideme.configuration.guide": "Guides",
+  "guideme.configuration.hideMissingRecipeErrors": "Hide Missing Recipe Errors",
   "guideme.configuration.ignoreTranslatedGuides": "Ignore Guide Translations",
   "guideme.configuration.ignoreTranslatedGuides.tooltip": "Always load the original version of GuideME guides, regardless of the currently selected UI language",
   "guideme.configuration.showDebugGuiOverlays": "Debug GUI Overlays",

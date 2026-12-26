@@ -1,0 +1,152 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.fabricmc.fabric-loom-remap'
+    id 'com.gradleup.shadow'
+    id 'guideme-jar'
+}
+
+sourceSets {
+    // A mod with a guide, to try things in: ./gradlew :fabric:runGuide. The
+    // guide is in common/, for both loaders.
+    testmod {
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.layered {
+        officialMojangMappings()
+        parchment("org.parchmentmc.data:parchment-${parchment_minecraft_version}:${parchment_mappings_version}@zip")
+    }
+    modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    // The button that opens the settings.
+    modCompileOnly "maven.modrinth:modmenu:${modmenu_version}"
+}
+
+tasks.named('processTestmodResources', ProcessResources) {
+    from(project(':common').file('src/testmod/resources'))
+}
+
+def testmodGuide = project(':common').file('src/testmod/resources/assets/testmod/guides/testmod/guide').absolutePath
+def serverRunDirectory = file("../run/${minecraft_version}/fabric/server")
+
+loom {
+    // The Fabric twin of common/'s META-INF/accesstransformer.cfg.
+    accessWidenerPath = project(':common').file("src/main/resources/${mod_id}.accesswidener")
+
+    mods {
+        guideme {
+            sourceSet sourceSets.main
+        }
+        testmod {
+            sourceSet sourceSets.testmod
+        }
+    }
+
+    runs {
+        configureEach {
+            source sourceSets.testmod
+            // The test mod's guide reloads as its files are saved.
+            property 'guideme.testmod.guide.sources', testmodGuide
+        }
+
+        // run/<minecraft>/<loader>/<side> at the root: run/ is not in git,
+        // so every branch shares it, and versions and loaders must never mix
+        // mods or worlds.
+        client {
+            client()
+            displayName = 'Fabric Client'
+            generateRunConfig = true
+            runDirectory = file("../run/${minecraft_version}/fabric/client")
+            // A fixed name, as NeoForge's run has. Without it vanilla makes
+            // one up on every launch ("Player" + 3 digits of the clock), so
+            // each run is a different player in the same world.
+            programArguments.addAll('--username', 'Dev')
+        }
+        // Straight into the test mod's guide.
+        guide {
+            client()
+            displayName = 'Fabric Guide'
+            runDirectory = file("../run/${minecraft_version}/fabric/client")
+            programArguments.addAll('--username', 'Dev')
+            property 'guideme.showOnStartup', 'testmod:guide'
+        }
+        server {
+            server()
+            displayName = 'Fabric Server'
+            generateRunConfig = true
+            runDirectory = serverRunDirectory
+            programArguments.add('--nogui')
+        }
+    }
+}
+
+// What NeoForge's dev server does on its own, through a patch that Fabric,
+// which leaves Minecraft as it is, does not have: the EULA taken as agreed,
+// and online-mode off so the dev clients, which have no Mojang account
+// behind them, can join. Only in these runs; a real server still asks.
+// server.properties only when there is none yet, so a value changed by hand
+// stays; Minecraft fills in the rest on the first start.
+def serverEula = new File(serverRunDirectory, 'eula.txt')
+def serverProperties = new File(serverRunDirectory, 'server.properties')
+def prepareServerRun = tasks.register('prepareServerRun') {
+    description = 'Agrees to the EULA and turns online-mode off for the dev server, as NeoForge does.'
+    doLast {
+        serverEula.parentFile.mkdirs()
+        if (!serverEula.exists() || !serverEula.text.contains('eula=true')) {
+            serverEula.text = 'eula=true\n'
+        }
+        if (!serverProperties.exists()) {
+            serverProperties.text = 'online-mode=false\n'
+        }
+    }
+}
+tasks.matching { it.name == 'runServer' }.configureEach { dependsOn prepareServerRun }
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.addAll('-Xmaxerrs', '9999')
+}
+
+// The steps of guideme-jar.gradle work on the development jar; Loom turns the
+// last one's into the mod's jar.
+def devLibs = layout.buildDirectory.dir('devlibs')
+['jar', 'shadowJar'].each { name ->
+    tasks.named(name, Jar) { destinationDirectory = devLibs }
+}
+shrunkJar.set(devLibs.map { it.file("${base.archivesName.get()}-${version}-shrunk.jar") })
+tasks.named('remapJar') {
+    dependsOn shrinkJar
+    inputFile = shrunkJar
+}
+
+// What other mods get from Maven: the finished jar alone, with nothing to
+// download besides it.
+['apiElements', 'runtimeElements'].each { name ->
+    configurations.named(name) {
+        extendsFrom = []
+        outgoing {
+            artifacts.clear()
+            variants.clear()
+            artifact(tasks.named('remapJar'))
+        }
+    }
+}
+
+tasks.named('javadoc', Javadoc) {
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+    exclude '**/*Internal.*', '**/*Internal$*.*', '**/internal/**'
+}
+
+// No refmap: Fabric runs on intermediary names outside the dev environment,
+// and Loom 1.13+ rewrites the mixin targets (common/'s too, compiled here)
+// straight into the remapped classes instead.
+
+// The mcgradleconventions loader attribute (see multiloader-common.gradle)
+// on Loom's own configurations too: jar-in-jar (include), and the remap
+// configurations (modImplementation, modCompileOnly...), which resolve
+// dependencies of their own.
+['includeInternal', 'modCompileClasspath'].each { markLoader(it) }
+loom.remapConfigurations.configureEach { markLoader(it.name) }

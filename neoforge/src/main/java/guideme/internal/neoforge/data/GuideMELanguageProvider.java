@@ -40,6 +40,7 @@ public final class GuideMELanguageProvider extends LanguageProvider {
         for (var entry : translations.entrySet()) {
             add("guideme.configuration." + entry.getKey(), entry.getValue());
         }
+        add("guideme.configuration.hideMissingRecipeErrors", "Hide Missing Recipe Errors");
     }
 
     public <T extends Enum<T> & LocalizationEnum> void addEnum(Class<T> localizedEnum) {

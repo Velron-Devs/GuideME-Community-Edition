@@ -12,7 +12,6 @@ import guideme.internal.GuideMEProxy;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -53,7 +52,7 @@ public class PageAnchorArgument implements ArgumentType<PageAnchor> {
         return !reader.canRead() || reader.peek() == ' ';
     }
 
-    public static PageAnchor getPageAnchor(CommandContext<CommandSourceStack> context, String name) {
+    public static PageAnchor getPageAnchor(CommandContext<?> context, String name) {
         return context.getArgument(name, PageAnchor.class);
     }
 

@@ -37,6 +37,7 @@ body:
       label: Loader
       options:
         - NeoForge
+        - Fabric
     validations:
       required: true
 
@@ -53,8 +54,8 @@ body:
     id: loader-version
     attributes:
       label: Loader version
-      description: The NeoForge version.
-      placeholder: "NeoForge 21.1.268"
+      description: The NeoForge version, or the Fabric Loader and Fabric API versions.
+      placeholder: "NeoForge 21.1.268, or Fabric Loader 0.20.1 and Fabric API 0.116.18"
 
   - type: textarea
     id: description

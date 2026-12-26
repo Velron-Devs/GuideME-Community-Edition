@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -102,8 +103,7 @@ public class GuideMENeoForgeClient {
     }
 
     private void registerClientCommands(RegisterClientCommandsEvent evt) {
-        var dispatcher = evt.getDispatcher();
-        GuideClientCommand.register(dispatcher);
+        GuideClientCommand.register(evt.getDispatcher(), CommandSourceStack::sendFailure);
     }
 
     // These are meant for command blocks only usable in single player
