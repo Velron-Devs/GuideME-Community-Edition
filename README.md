@@ -11,6 +11,31 @@ It keeps the official mod's id (`guideme`), packages and API, so mods made for G
 | NeoForge | The official code, split between `common/` and `neoforge/`. It works the same. Players can use the [official GuideME](https://modrinth.com/mod/guideme). |
 | Fabric | It has everything the NeoForge version has, also with Sodium. It needs [Fabric API](https://modrinth.com/mod/fabric-api); [Mod Menu](https://modrinth.com/mod/modmenu) opens its settings. |
 
+## Using it in a mod
+
+[Its Maven repository](https://velron-devs.github.io/GuideME-Community-Edition/) has every version, for all Minecraft versions:
+
+```groovy
+repositories {
+    maven {
+        name = 'GuideME Community Edition'
+        url = 'https://velron-devs.github.io/GuideME-Community-Edition/'
+        content { includeGroup 'io.github.velron-devs' }
+    }
+}
+
+dependencies {
+    // Fabric, with Loom:
+    modImplementation 'io.github.velron-devs:guideme-fabric:22.0.0+mc1.21.1'
+    // NeoForge:
+    implementation 'io.github.velron-devs:guideme-neoforge:22.0.0+mc1.21.1'
+    // The shared code of a multiloader mod:
+    compileOnly 'io.github.velron-devs:guideme-common:22.0.0+mc1.21.1'
+}
+```
+
+The version is `<mod_version>+mc<minecraft_version>`. The mod id is `guideme`, as the official one.
+
 ## Layout
 
 One branch per Minecraft version (`Multi/1.21.1`), on the [MultiLoader NeoFabric template](https://github.com/ArrivedBog593/MultiLoader-NeoFabric-Template).
@@ -35,7 +60,7 @@ Gradle runs on Java 25 and compiles for Java 21; it downloads both if they are m
 - `./gradlew spotlessApply`: fixes the code style.
 - `./gradlew :fabric:runGuide` or `:neoforge:runGuide`: the game, straight into the test mod's guide; `runClient` and `runServer` start it normally.
 - `./gradlew :neoforge:runData`: regenerates `common/src/generated`.
-- `./gradlew publishToMavenLocal`: for another mod on this computer to try it. Released versions are in [its Maven repository](https://velron-devs.github.io/GuideME-Community-Edition/), the `maven` branch, where the release workflow puts them. Both as `io.github.velron-devs:guideme-<loader>:<mod_version>+mc<minecraft_version>`.
+- `./gradlew publishToMavenLocal`: for another mod on this computer to try it. The release workflow puts each version in the `maven` branch. Both as `io.github.velron-devs:guideme-<loader>:<mod_version>+mc<minecraft_version>`.
 
 ## Bringing changes from GuideME
 
