@@ -28,13 +28,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -42,6 +45,13 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 class GuideNavBarTest {
+    @BeforeAll
+    static void bootstrap() {
+        // NeoForge has already done this for its tests
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @Test
     void expandsNestedLevelsInNavigationOrderAndNavigatesToNestedPages() {
         var grandchild = node("G", true);
@@ -374,7 +384,7 @@ class GuideNavBarTest {
         }
 
         private void leftClick(double x, double y) {
-            navBar.onClick(x, y, 0);
+            navBar.onClick(x, y);
         }
 
         @Override

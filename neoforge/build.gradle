@@ -9,6 +9,8 @@ sourceSets {
     // A mod with a guide, to try things in: ./gradlew :neoforge:runGuide. The
     // guide is in common/, for both loaders.
     testmod
+    // Also run by fabric/.
+    test.java.srcDir(project(':common').file('src/sharedTest/java'))
 }
 
 dependencies {

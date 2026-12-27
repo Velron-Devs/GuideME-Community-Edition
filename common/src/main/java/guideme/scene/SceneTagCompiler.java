@@ -11,10 +11,13 @@ import guideme.document.block.LytBlockContainer;
 import guideme.extensions.Extension;
 import guideme.extensions.ExtensionCollection;
 import guideme.libs.mdast.mdx.model.MdxJsxElementFields;
+import guideme.libs.mdast.model.MdAstAnyContent;
 import guideme.libs.mdast.model.MdAstNode;
+import guideme.libs.mdast.model.MdAstParagraph;
 import guideme.scene.element.SceneElementTagCompiler;
 import guideme.scene.level.GuidebookLevel;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -40,17 +43,7 @@ public class SceneTagCompiler extends BlockTagCompiler implements Extension {
 
         var scene = new GuidebookScene(level, cameraSettings);
 
-        for (var child : el.children()) {
-            if (child instanceof MdxJsxElementFields childEl) {
-                var childTagName = childEl.name();
-                var childCompiler = elementTagCompilers.get(childTagName);
-                if (childCompiler == null) {
-                    parent.appendError(compiler, "Unknown scene element", child);
-                } else {
-                    childCompiler.compile(scene, compiler, parent, childEl);
-                }
-            }
-        }
+        compileElements(compiler, parent, scene, el.children());
 
         scene.getCameraSettings().setRotationCenter(scene.getWorldCenter());
         scene.centerScene();
@@ -68,6 +61,24 @@ public class SceneTagCompiler extends BlockTagCompiler implements Extension {
         lytScene.setSourceNode((MdAstNode) el);
 
         parent.append(lytScene);
+    }
+
+    private void compileElements(PageCompiler compiler, LytBlockContainer parent, GuidebookScene scene,
+            List<? extends MdAstAnyContent> children) {
+        for (var child : children) {
+            if (child instanceof MdxJsxElementFields childEl) {
+                var childTagName = childEl.name();
+                var childCompiler = elementTagCompilers.get(childTagName);
+                if (childCompiler == null) {
+                    parent.appendError(compiler, "Unknown scene element", child);
+                } else {
+                    childCompiler.compile(scene, compiler, parent, childEl);
+                }
+            } else if (child instanceof MdAstParagraph paragraph) {
+                // An element whose opening tag, content and closing tag share a line is parsed as part of a paragraph
+                compileElements(compiler, parent, scene, paragraph.children());
+            }
+        }
     }
 
     @Override

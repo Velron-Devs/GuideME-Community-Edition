@@ -40,3 +40,6 @@ runs/
 # JVM crash logs
 hs_err_pid*
 replay_pid*
+
+# Written by the unit tests
+/fabric/logs/

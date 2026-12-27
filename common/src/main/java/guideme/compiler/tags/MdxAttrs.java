@@ -163,10 +163,22 @@ public final class MdxAttrs {
             LytErrorSink errorSink,
             MdxJsxElementFields el) {
         var itemAndId = getRequiredItemAndId(compiler, errorSink, el, "id");
-        if (itemAndId == null) {
-            return null;
-        }
+        return itemAndId == null ? null : getItemStackAndId(compiler, errorSink, el, itemAndId);
+    }
 
+    /**
+     * Same as {@link #getRequiredItemStackAndId}, but an item that does not exist is not reported as an error.
+     */
+    @Nullable
+    public static Pair<ResourceLocation, ItemStack> getItemStackAndId(PageCompiler compiler, LytErrorSink errorSink,
+            MdxJsxElementFields el) {
+        var itemId = getRequiredId(compiler, errorSink, el, "id");
+        var item = itemId == null ? null : BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
+        return item == null ? null : getItemStackAndId(compiler, errorSink, el, Pair.of(itemId, item));
+    }
+
+    private static Pair<ResourceLocation, ItemStack> getItemStackAndId(PageCompiler compiler, LytErrorSink errorSink,
+            MdxJsxElementFields el, Pair<ResourceLocation, Item> itemAndId) {
         var stack = new ItemStack(itemAndId.getRight());
         var componentsString = MdxAttrs.getString(compiler, errorSink, el, "components", null);
         if (componentsString != null) {
@@ -428,6 +440,9 @@ public final class MdxAttrs {
             } else if (expressionValue.equals("false")) {
                 return false;
             }
+        } else if (attribute.getStringValue() == null) {
+            // An attribute without a value: <Tag attr />
+            return true;
         }
 
         errorSink.appendError(compiler, name + " should be {true} or {false}", el);

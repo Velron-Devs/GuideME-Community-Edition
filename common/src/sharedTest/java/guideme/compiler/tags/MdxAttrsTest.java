@@ -1,5 +1,11 @@
 package guideme.compiler.tags;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
 import guideme.compiler.PageCompiler;
 import guideme.document.LytErrorSink;
 import guideme.libs.mdast.mdx.model.MdxJsxAttribute;
@@ -7,6 +13,7 @@ import guideme.libs.mdast.mdx.model.MdxJsxAttributeNode;
 import guideme.libs.mdast.mdx.model.MdxJsxElementFields;
 import guideme.libs.mdast.mdx.model.MdxJsxTextElement;
 import java.util.HashMap;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -36,6 +43,17 @@ class MdxAttrsTest {
                     return attr;
                 })
                 .toList());
+    }
+
+    @Test
+    void testBoolean() {
+        var withoutValue = new MdxJsxTextElement("irrelevant", List.of(new MdxJsxAttribute("attr", null)));
+        assertTrue(MdxAttrs.getBoolean(compiler, errorSink, withoutValue, "attr", false));
+        assertTrue(MdxAttrs.getBoolean(compiler, errorSink, makeEl(), "attr", true));
+        verifyNoInteractions(errorSink);
+
+        assertFalse(MdxAttrs.getBoolean(compiler, errorSink, makeEl("attr", "text"), "attr", false));
+        verify(errorSink).appendError(any(), any(), any());
     }
 
     @Test

@@ -111,6 +111,9 @@ public final class DefaultExtensions {
                     mappings.add(RecipeType.BLASTING, VanillaRecipes::createBlasting);
                     mappings.add(RecipeType.SMELTING, VanillaRecipes::createSmelting);
                     mappings.add(RecipeType.SMITHING, VanillaRecipes::createSmithing);
+                    mappings.add(RecipeType.SMOKING, VanillaRecipes::createSmoking);
+                    mappings.add(RecipeType.CAMPFIRE_COOKING, VanillaRecipes::createCampfireCooking);
+                    mappings.add(RecipeType.STONECUTTING, VanillaRecipes::createStonecutting);
                 });
     }
 

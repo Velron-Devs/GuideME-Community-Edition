@@ -11,16 +11,13 @@ import guideme.internal.GuidebookText;
 import guideme.internal.platform.ClientServices;
 import guideme.internal.screen.GuideScreen;
 import guideme.ui.GuideUiHost;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -36,15 +33,8 @@ public final class OpenGuideHotkey {
 
     private static final int TICKS_TO_OPEN = 10;
 
-    private static boolean newTick = true;
-
-    // The previous item the tooltip was being shown for
-    private static ResourceLocation previousItemId;
-    private static final List<FoundPage> guidebookPages = new ArrayList<>();
-    // Full ticks since the button was held (reduces slowly when not held)
-    private static int ticksKeyHeld;
-    // Is the key to open currently held
-    private static boolean holding;
+    private static final HeldItemTracker<ResourceLocation> TRACKER = new HeldItemTracker<>(TICKS_TO_OPEN,
+            itemId -> findPage(itemId) != null);
 
     private OpenGuideHotkey() {
     }
@@ -53,10 +43,27 @@ public final class OpenGuideHotkey {
     }
 
     /**
-     * Called at the end of every client tick.
+     * Called at the end of every client tick. This is also where the guide is opened, since tooltips are made while a
+     * frame is being drawn, and changing the page releases textures that frame may still need.
      */
     public static void onClientTickEnd() {
-        newTick = true;
+        if (!isKeyBound()) {
+            TRACKER.reset();
+            return;
+        }
+
+        var itemId = TRACKER.tick(isKeyHeld());
+        var foundPage = itemId != null ? findPage(itemId) : null;
+        if (foundPage == null) {
+            return;
+        }
+
+        var guide = foundPage.guide();
+        if (Minecraft.getInstance().screen instanceof GuideUiHost uiHost && uiHost.getGuide() == guide) {
+            uiHost.navigateTo(foundPage.page());
+        } else {
+            GuideMEClient.openGuideAtAnchor(guide, foundPage.page());
+        }
     }
 
     /**
@@ -71,25 +78,31 @@ public final class OpenGuideHotkey {
         if (viewer != Minecraft.getInstance().player) {
             return;
         }
+        // Recipe viewers make tooltips on other threads for their search
+        if (!Minecraft.getInstance().isSameThread()) {
+            return;
+        }
         // Player didn't bind the key
         if (!isKeyBound()) {
-            holding = false;
-            ticksKeyHeld = 0;
             return;
         }
 
-        // This should only update once per client-tick
-        if (newTick) {
-            newTick = false;
-            update(itemStack);
+        var itemId = itemStack.getItemHolder()
+                .unwrapKey()
+                .map(ResourceKey::location)
+                .orElse(null);
+        if (itemId == null) {
+            return;
         }
+        TRACKER.onTooltip(itemId);
 
-        if (guidebookPages.isEmpty()) {
+        var foundPage = findPage(itemId);
+        if (foundPage == null) {
             return;
         }
 
-        var guide = guidebookPages.getFirst().guide();
-        var pageAnchor = guidebookPages.getFirst().page();
+        var guide = foundPage.guide();
+        var pageAnchor = foundPage.page();
 
         // Don't do anything if we're already on the target page
         Minecraft minecraft = Minecraft.getInstance();
@@ -99,15 +112,8 @@ public final class OpenGuideHotkey {
             return;
         }
 
-        // Compute the progress value between [0,1]
-        float progress = ticksKeyHeld;
-        if (holding) {
-            progress += minecraft.getTimer().getRealtimeDeltaTicks();
-        } else {
-            progress -= minecraft.getTimer().getRealtimeDeltaTicks();
-        }
-        progress /= (float) TICKS_TO_OPEN;
-        var component = makeProgressBar(Mth.clamp(progress, 0, 1));
+        var component = makeProgressBar(
+                TRACKER.getProgress(itemId, minecraft.getTimer().getRealtimeDeltaTicks()));
         // It may happen that we're the only line
         if (lines.isEmpty()) {
             lines.add(component);
@@ -141,58 +147,17 @@ public final class OpenGuideHotkey {
         return holdW;
     }
 
-    private static void update(ItemStack itemStack) {
-        var itemId = itemStack.getItemHolder()
-                .unwrapKey()
-                .map(ResourceKey::location)
-                .orElse(null);
-
-        if (!Objects.equals(itemId, previousItemId)) {
-            previousItemId = itemId;
-            guidebookPages.clear();
-            ticksKeyHeld = 0;
-
-            if (itemId == null) {
-                return;
-            }
-
-            for (var guide : GuideRegistry.getAll()) {
-                if (!guide.isAvailableToOpenHotkey()) {
-                    continue;
-                }
-
-                var itemIndex = guide.getIndex(ItemIndex.class);
-                var page = itemIndex.get(itemId);
+    @Nullable
+    private static FoundPage findPage(ResourceLocation itemId) {
+        for (var guide : GuideRegistry.getAll()) {
+            if (guide.isAvailableToOpenHotkey()) {
+                var page = guide.getIndex(ItemIndex.class).get(itemId);
                 if (page != null) {
-                    guidebookPages.add(new FoundPage(guide, page));
+                    return new FoundPage(guide, page);
                 }
             }
         }
-
-        // Bump the ticks the key was held
-        holding = isKeyHeld();
-        if (holding) {
-            if (ticksKeyHeld < TICKS_TO_OPEN && ++ticksKeyHeld == TICKS_TO_OPEN) {
-                if (!guidebookPages.isEmpty()) {
-                    var foundPage = guidebookPages.getFirst();
-                    var guide = foundPage.guide();
-
-                    if (Minecraft.getInstance().screen instanceof GuideUiHost uiHost && uiHost.getGuide() == guide) {
-                        uiHost.navigateTo(foundPage.page());
-                    } else {
-                        GuideMEClient.openGuideAtAnchor(guide, foundPage.page());
-                    }
-                    // Reset the ticks held immediately to avoid reopening another page if
-                    // our cursors lands on an item
-                    ticksKeyHeld = 0;
-                    holding = false;
-                }
-            } else if (ticksKeyHeld > TICKS_TO_OPEN) {
-                ticksKeyHeld = TICKS_TO_OPEN;
-            }
-        } else {
-            ticksKeyHeld = Math.max(0, ticksKeyHeld - 2);
-        }
+        return null;
     }
 
     /**

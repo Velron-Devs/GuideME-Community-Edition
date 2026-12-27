@@ -6,14 +6,19 @@ import guideme.internal.GuidebookText;
 import java.util.List;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.BlastingRecipe;
+import net.minecraft.world.item.crafting.CampfireCookingRecipe;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
 import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.crafting.SmithingTrimRecipe;
+import net.minecraft.world.item.crafting.SmokingRecipe;
+import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,6 +99,29 @@ final class VanillaRecipes {
                 .input(LytSlotGrid.row(getSmithingIngredients(holder.value()), true))
                 .outputFromResultOf(holder)
                 .build(holder);
+    }
+
+    public static LytStandardRecipeBox<SmokingRecipe> createSmoking(RecipeHolder<SmokingRecipe> recipe) {
+        return createSingleItem(recipe, Blocks.SMOKER);
+    }
+
+    public static LytStandardRecipeBox<CampfireCookingRecipe> createCampfireCooking(
+            RecipeHolder<CampfireCookingRecipe> recipe) {
+        return createSingleItem(recipe, Blocks.CAMPFIRE);
+    }
+
+    public static LytStandardRecipeBox<StonecutterRecipe> createStonecutting(RecipeHolder<StonecutterRecipe> recipe) {
+        return createSingleItem(recipe, Blocks.STONECUTTER);
+    }
+
+    private static <T extends Recipe<?>> LytStandardRecipeBox<T> createSingleItem(RecipeHolder<T> recipe,
+            Block workstation) {
+        return LytStandardRecipeBox.builder()
+                .title(workstation.getName().getString())
+                .icon(workstation)
+                .input(LytSlotGrid.row(recipe.value().getIngredients(), true))
+                .outputFromResultOf(recipe)
+                .build(recipe);
     }
 
     private static List<Ingredient> getSmithingIngredients(SmithingRecipe recipe) {

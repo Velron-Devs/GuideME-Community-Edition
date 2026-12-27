@@ -18,7 +18,7 @@ One branch per Minecraft version (`Multi/1.21.1`), on the [MultiLoader NeoFabric
 | Folder | What goes there |
 |---|---|
 | `markdown/` | The Markdown parser: plain Java, without Minecraft. |
-| `common/` | Nearly everything: what both loaders share. It has no loader on its classpath, so using one fails to compile. `src/testmod` is a small mod with a guide to try things in. |
+| `common/` | Nearly everything: what both loaders share. It has no loader on its classpath, so using one fails to compile. `src/testmod` is a small mod with a guide to try things in, `src/sharedTest` the unit tests that run on both loaders. |
 | `neoforge/` | Its entry points, events and settings, and what each loader does its own way. The data generators and the unit tests are here too. |
 | `fabric/` | The same for Fabric, with mixins for the events that Fabric API does not have. |
 | `build-logic/` | The Gradle plugins the modules share. |
@@ -35,7 +35,7 @@ Gradle runs on Java 25 and compiles for Java 21; it downloads both if they are m
 - `./gradlew spotlessApply`: fixes the code style.
 - `./gradlew :fabric:runGuide` or `:neoforge:runGuide`: the game, straight into the test mod's guide; `runClient` and `runServer` start it normally.
 - `./gradlew :neoforge:runData`: regenerates `common/src/generated`.
-- `./gradlew publishToMavenLocal`: for another mod on this computer to use it, as `io.github.velron-devs:guideme-<loader>:<mod_version>+mc<minecraft_version>`.
+- `./gradlew publishToMavenLocal`: for another mod on this computer to try it. Released versions are in [its Maven repository](https://velron-devs.github.io/GuideME-Community-Edition/), the `maven` branch, where the release workflow puts them. Both as `io.github.velron-devs:guideme-<loader>:<mod_version>+mc<minecraft_version>`.
 
 ## Bringing changes from GuideME
 
