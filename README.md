@@ -1,6 +1,6 @@
 # GuideME Community Edition
 
-An unofficial fork of [GuideME](https://github.com/AppliedEnergistics/GuideME), by shartte and Team AppliedEnergistics, not made or supported by them. It exists to bring GuideME to Fabric, for [AE2 Community Edition](https://github.com/Velron-Devs/Applied-Energistics-2-CE/tree/NeoFabric/1.21.1).
+An unofficial fork of [GuideME](https://github.com/AppliedEnergistics/GuideME), by shartte and Team AppliedEnergistics, not made or supported by them. It exists to bring GuideME to Fabric, for [AE2 Community Edition](https://github.com/Velron-Devs/Applied-Energistics-2-CE/tree/Multi/1.21.1).
 
 It shows guidebooks inside the game: a mod or a modpack writes its guide in Markdown, with 3D scenes, recipes and search. How to write one is in [GuideME's documentation](https://guideme.appliedenergistics.org).
 
@@ -13,7 +13,7 @@ It keeps the official mod's id (`guideme`), packages and API, so mods made for G
 
 ## Layout
 
-One branch per Minecraft version (`NeoFabric/1.21.1`), on the [MultiLoader NeoFabric template](https://github.com/ArrivedBog593/MultiLoader-NeoFabric-Template).
+One branch per Minecraft version (`Multi/1.21.1`), on the [MultiLoader NeoFabric template](https://github.com/ArrivedBog593/MultiLoader-NeoFabric-Template).
 
 | Folder | What goes there |
 |---|---|
