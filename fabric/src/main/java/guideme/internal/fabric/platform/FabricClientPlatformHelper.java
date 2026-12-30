@@ -1,6 +1,5 @@
 package guideme.internal.fabric.platform;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import guideme.internal.platform.services.IClientPlatformHelper;
 import guideme.internal.platform.services.SceneBlockModel;
 import guideme.scene.level.GuidebookLevel;
@@ -22,8 +21,8 @@ import net.minecraft.world.level.material.FluidState;
 public class FabricClientPlatformHelper implements IClientPlatformHelper {
     @Override
     public KeyMapping createGuiKeyMapping(String name, int keyCode, String category) {
-        // Fabric has no contexts for keys
-        return new KeyMapping(name, InputConstants.Type.KEYSYM, keyCode, category);
+        // Fabric has no contexts for keys, see KeyMappingMixin
+        return new GuiKeyMapping(name, keyCode, category);
     }
 
     @Override

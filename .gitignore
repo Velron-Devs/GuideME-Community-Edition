@@ -43,3 +43,6 @@ replay_pid*
 
 # Written by the unit tests
 /fabric/logs/
+
+# Local notes and tools
+/.lib/
