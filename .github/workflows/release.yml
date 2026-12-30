@@ -137,6 +137,11 @@ jobs:
       - name: Build
         run: ./gradlew build "$GRADLE_JDK"
 
+      # As in build.yml: nothing is published if the finished jar does not start.
+      - name: Check that a Fabric server starts
+        if: ${{ hashFiles('fabric/build.gradle') != '' }}
+        run: ./gradlew :fabric:checkServerStart :fabric:checkServerStartMinimum "$GRADLE_JDK"
+
       # One jar per loader module this branch has, named exactly: a glob such
       # as */build/libs/*.jar would also pick up common/'s jar and the
       # sources and javadoc jars. The release notes travel with them, so the

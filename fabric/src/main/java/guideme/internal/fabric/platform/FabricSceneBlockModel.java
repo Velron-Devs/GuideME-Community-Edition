@@ -71,7 +71,8 @@ record FabricSceneBlockModel(GuidebookLevel level, BlockPos pos, BlockState bloc
         private final SpriteRecorder spriteRecorder;
 
         SingleRenderTypeModel(BakedModel model, RenderType renderType, @Nullable SpriteRecorder spriteRecorder) {
-            super(model);
+            // The constructor that takes it is not in the oldest Fabric API we accept
+            this.wrapped = model;
             this.renderType = renderType;
             this.spriteRecorder = spriteRecorder;
         }

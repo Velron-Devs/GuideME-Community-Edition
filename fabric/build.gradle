@@ -170,3 +170,31 @@ tasks.named('javadoc', Javadoc) {
 // dependencies of their own.
 ['includeInternal', 'modCompileClasspath'].each { markLoader(it) }
 loom.remapConfigurations.configureEach { markLoader(it.name) }
+
+// ./gradlew :fabric:checkServerStart: starts a real server with the finished
+// jar, which has been through ProGuard and Loom since the unit tests saw its
+// classes. checkServerStartMinimum does it with the oldest Fabric Loader and
+// Fabric API that fabric.mod.json accepts. Not part of check, since they
+// download a server; the workflows run them.
+def minimum = { String requirement -> requirement - '>=' }
+[
+        ['checkServerStart', fabric_loader_version, fabric_api_version],
+        ['checkServerStartMinimum', minimum(fabric_loader_requirement),
+         "${minimum(fabric_api_requirement)}+${minecraft_version}"],
+].each { name, loaderVersion, fabricApiVersion ->
+    def launcherJar = configurations.create("${name}Launcher") { transitive = false }
+    def fabricApi = configurations.create("${name}Mods") { transitive = false }
+    dependencies.add(launcherJar.name, "net.fabricmc:fabric-installer:${fabric_installer_version}:server")
+    dependencies.add(fabricApi.name, "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}")
+
+    tasks.register(name, ServerStartCheck) {
+        group = 'verification'
+        description = "Starts a server with the finished jar, Fabric Loader ${loaderVersion} and Fabric API ${fabricApiVersion}."
+        launcher.from(launcherJar)
+        mods.from(tasks.named('remapJar'), fabricApi)
+        it.minecraftVersion = minecraft_version
+        it.loaderVersion = loaderVersion
+        javaLauncher = javaToolchains.launcherFor(java.toolchain)
+        serverDirectory = layout.buildDirectory.dir(name)
+    }
+}

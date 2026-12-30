@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import guideme.MinecraftExtension;
 import guideme.siteexport.NamedPixelModifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,9 +20,7 @@ import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.metadata.animation.FrameSize;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.ResourceMetadata;
-import net.neoforged.testframework.junit.EphemeralTestServerProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
@@ -37,7 +36,7 @@ import org.mockito.MockedStatic;
  * Documents the paths under which textures and sprites end up in the site export. All exported images are cache-busted
  * by inserting a hash of their content into the filename ({@code {hash}} in the expected paths below).
  */
-@ExtendWith(EphemeralTestServerProvider.class)
+@ExtendWith(MinecraftExtension.class)
 class SiteExporterTextureExportTest {
     private static final ResourceLocation BLOCK_ATLAS = ResourceLocation
             .withDefaultNamespace("textures/atlas/blocks.png");
@@ -53,9 +52,6 @@ class SiteExporterTextureExportTest {
 
     private MockedStatic<Minecraft> minecraftMock;
     private MockedStatic<TextureDownloader> textureDownloaderMock;
-
-    public SiteExporterTextureExportTest(MinecraftServer server) {
-    }
 
     @BeforeEach
     void setUp() {

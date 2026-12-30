@@ -105,6 +105,18 @@ jobs:
           [ ${#loaders[@]} -gt 0 ] || { echo "No loader module found"; exit 1; }
           echo "loaders=[$(IFS=,; echo "${loaders[*]}")]" >> "$GITHUB_OUTPUT"
 
+      # The servers started below do not run the client's code, so this finds
+      # what it uses that the oldest Fabric API the jar accepts does not have.
+      - name: Compile against the oldest Fabric API
+        if: ${{ hashFiles('fabric/build.gradle') != '' }}
+        env:
+          JAVA: ${{ steps.gradle_props.outputs.java_version }}
+          MC: ${{ steps.gradle_props.outputs.minecraft_version }}
+        run: |
+          set -euo pipefail
+          oldest=$(grep -E "^fabric_api_requirement=" gradle.properties | sed "s/.*>=//" | tr -d "[:space:]")
+          ./gradlew :fabric:compileJava "-Pfabric_api_version=$oldest+$MC" "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_${JAVA}_${RUNNER_ARCH}"
+
       # setup-java leaves each JDK in JAVA_HOME_<version>_<arch>, where Gradle
       # does not look for toolchains on its own. RUNNER_ARCH (X64, ARM64) is
       # that suffix, so an ARM runner works too.
@@ -112,6 +124,14 @@ jobs:
         env:
           JAVA: ${{ steps.gradle_props.outputs.java_version }}
         run: ./gradlew build "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_${JAVA}_${RUNNER_ARCH}"
+
+      # The finished jar on real servers, with the newest and the oldest Fabric
+      # it accepts: what ProGuard or Loom break, the unit tests do not see.
+      - name: Check that a Fabric server starts
+        if: ${{ hashFiles('fabric/build.gradle') != '' }}
+        env:
+          JAVA: ${{ steps.gradle_props.outputs.java_version }}
+        run: ./gradlew :fabric:checkServerStart :fabric:checkServerStartMinimum "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_${JAVA}_${RUNNER_ARCH}"
 
       # common/src/generated is committed: fails when a change to the data
       # generators was pushed without what they write.

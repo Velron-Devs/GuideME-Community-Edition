@@ -3,18 +3,14 @@ package guideme.compiler.tags;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import guideme.GuidePage;
-import net.minecraft.server.MinecraftServer;
-import net.neoforged.testframework.junit.EphemeralTestServerProvider;
+import guideme.MinecraftExtension;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-@ExtendWith(EphemeralTestServerProvider.class)
+@ExtendWith(MinecraftExtension.class)
 class OptionalSectionCompilerTest {
-
-    public OptionalSectionCompilerTest(MinecraftServer server) {
-    }
 
     @ParameterizedTest
     @CsvSource({

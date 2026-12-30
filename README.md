@@ -26,11 +26,11 @@ repositories {
 
 dependencies {
     // Fabric, with Loom:
-    modImplementation 'io.github.velron-devs:guideme-fabric:22.0.0+mc1.21.1'
+    modImplementation 'io.github.velron-devs:guideme-fabric:22.0.1+mc1.21.1'
     // NeoForge:
-    implementation 'io.github.velron-devs:guideme-neoforge:22.0.0+mc1.21.1'
+    implementation 'io.github.velron-devs:guideme-neoforge:22.0.1+mc1.21.1'
     // The shared code of a multiloader mod:
-    compileOnly 'io.github.velron-devs:guideme-common:22.0.0+mc1.21.1'
+    compileOnly 'io.github.velron-devs:guideme-common:22.0.1+mc1.21.1'
 }
 ```
 
@@ -57,6 +57,7 @@ A change to `common/`'s `META-INF/accesstransformer.cfg` needs the same change i
 Gradle runs on Java 25 and compiles for Java 21; it downloads both if they are missing.
 
 - `./gradlew build`: the jars, in `fabric/build/libs` and `neoforge/build/libs`, with the unit tests and the code style check. The mod is the one without `-shadow`, `-sources` or `-javadoc`.
+- `./gradlew :fabric:checkServerStart :fabric:checkServerStartMinimum`: starts a real server with the finished Fabric jar, on the newest and the oldest Fabric it accepts.
 - `./gradlew spotlessApply`: fixes the code style.
 - `./gradlew :fabric:runGuide` or `:neoforge:runGuide`: the game, straight into the test mod's guide; `runClient` and `runServer` start it normally.
 - `./gradlew :neoforge:runData`: regenerates `common/src/generated`.

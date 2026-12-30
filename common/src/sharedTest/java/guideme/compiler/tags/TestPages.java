@@ -9,8 +9,7 @@ import guideme.internal.GuideME;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Compiles single pages for tag compiler tests. Requires a running test server (see
- * {@code EphemeralTestServerProvider}).
+ * Compiles single pages for tag compiler tests. Requires {@link guideme.MinecraftExtension}.
  */
 final class TestPages {
     private TestPages() {
