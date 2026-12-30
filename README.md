@@ -13,13 +13,13 @@ It keeps the official mod's id (`guideme`), packages and API, so mods made for G
 
 ## Using it in a mod
 
-[Its Maven repository](https://velron-devs.github.io/GuideME-Community-Edition/) has every version, for all Minecraft versions:
+[The Maven repository of our mods](https://velron-devs.github.io/Maven/) has every version, for all Minecraft versions:
 
 ```groovy
 repositories {
     maven {
-        name = 'GuideME Community Edition'
-        url = 'https://velron-devs.github.io/GuideME-Community-Edition/'
+        name = 'Velron Devs'
+        url = 'https://velron-devs.github.io/Maven/'
         content { includeGroup 'io.github.velron-devs' }
     }
 }
