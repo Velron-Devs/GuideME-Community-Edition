@@ -1,7 +1,5 @@
 package guideme.scene;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import guideme.color.ColorValue;
 import guideme.color.LightDarkMode;
 import guideme.color.SymbolicColor;
@@ -18,6 +16,7 @@ import guideme.document.interaction.InteractiveElement;
 import guideme.document.interaction.LytWidget;
 import guideme.extensions.ExtensionCollection;
 import guideme.internal.GuideMEClient;
+import guideme.internal.scene.ScenePictureInPictureRenderer;
 import guideme.internal.screen.GuideIconButton;
 import guideme.internal.siteexport.OffScreenRenderer;
 import guideme.layout.LayoutContext;
@@ -30,11 +29,14 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.HitResult;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3x2f;
 import org.joml.Vector2i;
 
 /**
@@ -97,6 +99,10 @@ public class LytGuidebookScene extends LytBox {
                 scene.getCameraSettings().restore(initialCameraSettings);
             }
         }));
+    }
+
+    public ExtensionCollection getExtensions() {
+        return extensions;
     }
 
     @Nullable
@@ -215,12 +221,10 @@ public class LytGuidebookScene extends LytBox {
                 scene.getCameraSettings().setViewportSize(prefSize);
                 var annotations = hideAnnotations ? Collections.<InWorldAnnotation>emptyList()
                         : scene.getInWorldAnnotations();
-                // Don't keep the geometry: site exports capture all scenes of a guide without a client tick in
-                // between, so unused geometry wouldn't be freed during the export
-                try (var meshCache = new SceneMeshCache()) {
-                    renderer.render(scene.getLevel(), scene.getCameraSettings(), annotations,
-                            LightDarkMode.LIGHT_MODE, meshCache);
-                }
+                var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+                renderer.render(scene.getLevel(), scene.getCameraSettings(), buffers, annotations,
+                        LightDarkMode.LIGHT_MODE);
+                buffers.endBatch();
             });
         }
     }
@@ -287,10 +291,6 @@ public class LytGuidebookScene extends LytBox {
         }
 
         @Override
-        public void renderBatch(RenderContext context, MultiBufferSource buffers) {
-        }
-
-        @Override
         public void render(RenderContext context) {
             if (background != null) {
                 context.fillRect(bounds, background);
@@ -300,18 +300,32 @@ public class LytGuidebookScene extends LytBox {
                 return;
             }
 
-            var window = Minecraft.getInstance().getWindow();
+            var screenBounds = bounds.toScreenRectangle().transformMaxBounds(context.poseStack());
+            var scissorArea = context.guiGraphics().scissorStack.peek();
+            // Pre-apply scissor area
+            screenBounds = scissorArea != null ? scissorArea.intersection(screenBounds) : screenBounds;
+            if (screenBounds != null) {
+                GuiGraphicsExtractor guiGraphics = context.guiGraphics();
+                guiGraphics.guiRenderState.addPicturesInPictureState(new ScenePictureInPictureRenderer.State(
+                        context.lightDarkMode(),
+                        new Matrix3x2f(context.poseStack()),
+                        bounds.x(),
+                        bounds.y(),
+                        bounds.right(),
+                        bounds.bottom(),
+                        LytGuidebookScene.this,
+                        screenBounds,
+                        scissorArea,
+                        (lightDarkMode, _, buffers) -> renderViewport(lightDarkMode, buffers)));
+            }
 
-            context.pushScissor(bounds);
+            if (!hideAnnotations) {
+                renderOverlayAnnotations(scene, context);
+            }
+        }
 
-            // transform our document viewport into physical screen coordinates
-            var viewport = bounds.transform(context.poseStack().last().pose());
-            RenderSystem.viewport(
-                    (int) (viewport.x() * window.getGuiScale()),
-                    (int) (window.getHeight() - viewport.bottom() * window.getGuiScale()),
-                    (int) (viewport.width() * window.getGuiScale()),
-                    (int) (viewport.height() * window.getGuiScale()));
-
+        private void renderViewport(LightDarkMode lightDarkMode,
+                MultiBufferSource.BufferSource buffers) {
             var renderer = GuidebookLevelRenderer.getInstance();
 
             Collection<InWorldAnnotation> inWorldAnnotations;
@@ -326,42 +340,23 @@ public class LytGuidebookScene extends LytBox {
             } else {
                 inWorldAnnotations = scene.getInWorldAnnotations();
             }
-            renderer.render(scene.getLevel(), scene.getCameraSettings(), inWorldAnnotations, context.lightDarkMode());
+            renderer.render(scene.getLevel(), scene.getCameraSettings(), buffers, inWorldAnnotations,
+                    lightDarkMode);
 
             renderDebugCrosshairs();
-
-            RenderSystem.viewport(0, 0, window.getWidth(), window.getHeight());
-
-            if (!hideAnnotations) {
-                renderOverlayAnnotations(scene, context);
-            }
-
-            context.popScissor();
         }
 
         /**
-         * Render one in 2D space at 0,0. And render one in 3D space at 0,0,0.
+         * Render one in 3D space at 0,0,0.
          */
         private void renderDebugCrosshairs() {
             if (!GuideMEClient.instance().isShowDebugGuiOverlays()) {
                 return;
             }
 
-            RenderSystem.renderCrosshair(16);
-
-            RenderSystem.backupProjectionMatrix();
-            RenderSystem.setProjectionMatrix(scene.getCameraSettings().getProjectionMatrix(),
-                    VertexSorting.ORTHOGRAPHIC_Z);
-            var modelViewStack = RenderSystem.getModelViewStack();
-            modelViewStack.pushMatrix();
-            modelViewStack.identity();
-            modelViewStack.mul(scene.getCameraSettings().getViewMatrix());
-            RenderSystem.applyModelViewMatrix();
-
-            RenderSystem.renderCrosshair(2);
-            modelViewStack.popMatrix();
-            RenderSystem.applyModelViewMatrix();
-            RenderSystem.restoreProjectionMatrix();
+            try (var renderer = new AxisDebugRenderer()) {
+                renderer.render(scene.getCameraSettings());
+            }
         }
 
         @Override
@@ -421,11 +416,11 @@ public class LytGuidebookScene extends LytBox {
         }
 
         @Override
-        public boolean mouseClicked(GuideUiHost screen, int x, int y, int button) {
+        public boolean mouseClicked(GuideUiHost screen, int x, int y, MouseButtonInfo button, boolean doubleClick) {
             if (interactive) {
-                if (button == 0 || button == 1) {
+                if (button.button() == 0 || button.button() == 1) {
                     var cameraSettings = scene.getCameraSettings();
-                    buttonDown = button;
+                    buttonDown = button.button();
                     pointDown = new Vector2i(x, y);
                     initialRotX = cameraSettings.getRotationX();
                     initialRotY = cameraSettings.getRotationY();
@@ -438,7 +433,7 @@ public class LytGuidebookScene extends LytBox {
         }
 
         @Override
-        public boolean mouseReleased(GuideUiHost screen, int x, int y, int button) {
+        public boolean mouseReleased(GuideUiHost screen, int x, int y, MouseButtonInfo button) {
             pointDown = null;
             return true;
         }
@@ -533,10 +528,16 @@ public class LytGuidebookScene extends LytBox {
         }
 
         private void renderOverlayAnnotations(GuidebookScene scene, RenderContext context) {
+            if (scene.getOverlayAnnotations().isEmpty()) {
+                return;
+            }
+
+            context.pushScissor(bounds);
             for (var annotation : scene.getOverlayAnnotations()) {
                 // Determine where it would be on screen
                 annotation.render(scene, context, bounds);
             }
+            context.popScissor();
         }
     }
 }

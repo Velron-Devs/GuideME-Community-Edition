@@ -1,36 +1,38 @@
 package guideme.navigation;
 
+import guideme.internal.util.Lazy;
 import java.util.List;
 import java.util.function.Supplier;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import org.jetbrains.annotations.Nullable;
 
 public record NavigationNode(
-        @Nullable ResourceLocation pageId,
+        @Nullable Identifier pageId,
         String title,
-        @Deprecated(forRemoval = true) ItemStack icon,
-        Supplier<ItemStack> iconFactory,
+        @Nullable @Deprecated(forRemoval = true) ItemStackTemplate icon,
+        @Nullable Supplier<ItemStack> iconFactory,
         List<NavigationNode> children,
         int position,
         boolean hasPage,
         @Nullable Integer maxDepth) {
-    public NavigationNode(@Nullable ResourceLocation pageId,
+    public NavigationNode(@Nullable Identifier pageId,
             String title,
-            ItemStack icon,
-            Supplier<ItemStack> iconFactory,
+            @Nullable ItemStackTemplate icon,
+            @Nullable Supplier<ItemStack> iconFactory,
             List<NavigationNode> children,
             int position,
             boolean hasPage) {
         this(pageId, title, icon, iconFactory, children, position, hasPage, null);
     }
 
-    public NavigationNode(@Nullable ResourceLocation pageId,
+    public NavigationNode(@Nullable Identifier pageId,
             String title,
-            ItemStack icon,
+            @Nullable ItemStackTemplate icon,
             List<NavigationNode> children,
             int position,
             boolean hasPage) {
-        this(pageId, title, icon, () -> icon, children, position, hasPage);
+        this(pageId, title, icon, icon != null ? Lazy.of(icon::create) : null, children, position, hasPage);
     }
 }

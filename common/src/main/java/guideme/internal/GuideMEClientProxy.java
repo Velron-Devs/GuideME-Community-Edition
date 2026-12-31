@@ -4,32 +4,34 @@ import guideme.Guide;
 import guideme.Guides;
 import guideme.PageAnchor;
 import guideme.compiler.ParsedGuidePage;
-import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 import org.jetbrains.annotations.Nullable;
 
 class GuideMEClientProxy extends GuideMEServerProxy {
     @Override
-    public void addGuideTooltip(ResourceLocation guideId, Item.TooltipContext context, List<Component> lines,
+    public void addGuideTooltip(Identifier guideId, Item.TooltipContext context, TooltipDisplay tooltipDisplay,
+            Consumer<Component> lineConsumer,
             TooltipFlag tooltipFlag) {
         var guide = GuideRegistry.getById(guideId);
         if (guide == null) {
-            lines.add(GuidebookText.ItemInvalidGuideId.text().withStyle(ChatFormatting.RED));
+            lineConsumer.accept(GuidebookText.ItemInvalidGuideId.text().withStyle(ChatFormatting.RED));
             return;
         }
 
-        lines.addAll(guide.getItemSettings().tooltipLines());
+        guide.getItemSettings().tooltipLines().forEach(lineConsumer);
     }
 
     @Override
-    public @Nullable Component getGuideDisplayName(ResourceLocation guideId) {
+    public @Nullable Component getGuideDisplayName(Identifier guideId) {
         var guide = GuideRegistry.getById(guideId);
         if (guide != null) {
             return guide.getItemSettings().displayName().orElse(null);
@@ -39,11 +41,12 @@ class GuideMEClientProxy extends GuideMEServerProxy {
     }
 
     @Override
-    public boolean openGuide(Player player, ResourceLocation id) {
+    public boolean openGuide(Player player, Identifier id) {
         if (player == Minecraft.getInstance().player) {
             var guide = Guides.getById(id);
             if (guide == null) {
-                player.sendSystemMessage(GuidebookText.ItemInvalidGuideId.text(id.toString()));
+                Minecraft.getInstance().gui.setOverlayMessage(GuidebookText.ItemInvalidGuideId.text(id.toString()),
+                        false);
                 return false;
             } else {
                 return GuideMEClient.openGuideAtPreviousPage(guide, guide.getStartPage());
@@ -54,11 +57,12 @@ class GuideMEClientProxy extends GuideMEServerProxy {
     }
 
     @Override
-    public boolean openGuide(Player player, ResourceLocation id, PageAnchor anchor) {
+    public boolean openGuide(Player player, Identifier id, PageAnchor anchor) {
         if (player == Minecraft.getInstance().player) {
             var guide = Guides.getById(id);
             if (guide == null) {
-                player.sendSystemMessage(GuidebookText.ItemInvalidGuideId.text(id.toString()));
+                Minecraft.getInstance().gui.setOverlayMessage(GuidebookText.ItemInvalidGuideId.text(id.toString()),
+                        false);
                 return false;
             } else {
                 if (anchor == null) {
@@ -72,12 +76,12 @@ class GuideMEClientProxy extends GuideMEServerProxy {
     }
 
     @Override
-    public Stream<ResourceLocation> getAvailableGuides() {
+    public Stream<Identifier> getAvailableGuides() {
         return Guides.getAll().stream().map(Guide::getId);
     }
 
     @Override
-    public Stream<ResourceLocation> getAvailablePages(ResourceLocation guideId) {
+    public Stream<Identifier> getAvailablePages(Identifier guideId) {
         var guide = Guides.getById(guideId);
         if (guide == null) {
             return Stream.empty();

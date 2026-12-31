@@ -7,12 +7,12 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 
 /**
  * A buffer source we pass into the standard renderer to capture all rendered 3D data in buffers suitable for export.
  */
-class MeshBuildingBufferSource extends MultiBufferSource.BufferSource {
+class MeshBuildingBufferSource extends MultiBufferSource.BufferSource implements AutoCloseable {
     private final List<Mesh> meshes = new ArrayList<>();
 
     public MeshBuildingBufferSource() {
@@ -58,4 +58,9 @@ class MeshBuildingBufferSource extends MultiBufferSource.BufferSource {
         }
     }
 
+    @Override
+    public void close() {
+        fixedBuffers.values().forEach(ByteBufferBuilder::close);
+        sharedBuffer.close();
+    }
 }

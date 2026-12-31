@@ -1,6 +1,6 @@
 package guideme.render;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import guideme.color.ColorValue;
 import guideme.color.ConstantColor;
 import guideme.color.LightDarkMode;
@@ -12,19 +12,16 @@ import guideme.style.ResolvedTextStyle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.phys.Vec2;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
+import org.joml.Matrix3x2fStack;
+import org.joml.Vector2f;
 
 public interface RenderContext extends LoaderRenderContext {
 
@@ -34,9 +31,9 @@ public interface RenderContext extends LoaderRenderContext {
         return lightDarkMode() == LightDarkMode.DARK_MODE;
     }
 
-    GuiGraphics guiGraphics();
+    GuiGraphicsExtractor guiGraphics();
 
-    default PoseStack poseStack() {
+    default Matrix3x2fStack poseStack() {
         return guiGraphics().pose();
     }
 
@@ -51,7 +48,8 @@ public interface RenderContext extends LoaderRenderContext {
 
     int resolveColor(ColorValue ref);
 
-    void fillRect(LytRect rect, ColorValue topLeft, ColorValue topRight, ColorValue bottomRight, ColorValue bottomLeft);
+    void fillRect(RenderPipeline pipeline, LytRect rect, ColorValue topLeft, ColorValue topRight,
+            ColorValue bottomRight, ColorValue bottomLeft);
 
     default void drawIcon(int x, int y, GuiSprite guiSprite) {
         drawIcon(x, y, guiSprite, ConstantColor.WHITE);
@@ -83,30 +81,29 @@ public interface RenderContext extends LoaderRenderContext {
     }
 
     default void fillIcon(int x, int y, int width, int height, TextureAtlasSprite sprite, ColorValue color) {
-        var spriteLayer = new SpriteLayer();
-        spriteLayer.fillSprite(sprite.contents().name(), 0, 0, 0, width, height, resolveColor(color));
-        spriteLayer.render(poseStack(), x, y, 0);
+        guiGraphics().blitSprite(RenderPipelines.GUI_TEXTURED, sprite.contents().name(), x, y, width, height,
+                resolveColor(color));
     }
 
-    default void fillTexturedRect(LytRect rect, AbstractTexture texture, ColorValue topLeft, ColorValue topRight,
+    default void fillTexturedRect(LytRect rect, Identifier texture, ColorValue topLeft, ColorValue topRight,
             ColorValue bottomRight, ColorValue bottomLeft) {
         // Just use the entire texture by default
         fillTexturedRect(rect, texture, topLeft, topRight, bottomRight, bottomLeft, 0, 0, 1, 1);
     }
 
-    void fillTexturedRect(LytRect rect, AbstractTexture texture, ColorValue topLeft, ColorValue topRight,
+    void fillTexturedRect(LytRect rect, Identifier textureId, ColorValue topLeft, ColorValue topRight,
             ColorValue bottomRight, ColorValue bottomLeft, float u0, float v0, float u1, float v1);
+
+    default void fillTexturedRect(LytRect rect, Identifier textureId) {
+        fillTexturedRect(rect, textureId, ConstantColor.WHITE);
+    }
+
+    default void fillTexturedRect(LytRect rect, Identifier textureId, ColorValue color) {
+        fillTexturedRect(rect, textureId, color, color, color, color);
+    }
 
     default void fillTexturedRect(LytRect rect, GuidePageTexture texture) {
         fillTexturedRect(rect, texture.use(), ConstantColor.WHITE);
-    }
-
-    default void fillTexturedRect(LytRect rect, AbstractTexture texture) {
-        fillTexturedRect(rect, texture, ConstantColor.WHITE);
-    }
-
-    default void fillTexturedRect(LytRect rect, AbstractTexture texture, ColorValue color) {
-        fillTexturedRect(rect, texture, color, color, color, color);
     }
 
     default void fillTexturedRect(LytRect rect, GuidePageTexture texture, ColorValue color) {
@@ -114,28 +111,20 @@ public interface RenderContext extends LoaderRenderContext {
     }
 
     default void fillTexturedRect(LytRect rect, TextureAtlasSprite sprite, ColorValue color) {
-        var texture = Minecraft.getInstance().getTextureManager().getTexture(sprite.atlasLocation());
-        fillTexturedRect(rect, texture, color, color, color, color,
+        fillTexturedRect(rect, sprite.atlasLocation(), color, color, color, color,
                 sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1());
     }
 
-    default void fillTexturedRect(LytRect rect, ResourceLocation textureId) {
-        fillTexturedRect(rect, textureId, ConstantColor.WHITE);
-    }
-
-    default void fillTexturedRect(LytRect rect, ResourceLocation textureId, ColorValue color) {
-        var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
-        fillTexturedRect(rect, texture, color);
-    }
-
-    void fillTriangle(Vec2 p1, Vec2 p2, Vec2 p3, ColorValue color);
+    void fillTriangle(Vector2f p1, Vector2f p2, Vector2f p3, ColorValue color);
 
     default Font font() {
         return Minecraft.getInstance().font;
     }
 
     default float getAdvance(int codePoint, ResolvedTextStyle style) {
-        return font().getFontSet(style.font()).getGlyphInfo(codePoint, false)
+        return font().getGlyphSource(style.font())
+                .getGlyph(codePoint)
+                .info()
                 .getAdvance(style.bold());
     }
 
@@ -166,12 +155,6 @@ public interface RenderContext extends LoaderRenderContext {
     }
 
     default void renderText(String text, ResolvedTextStyle style, float x, float y) {
-        var bufferSource = beginBatch();
-        renderTextInBatch(text, style, x, y, bufferSource);
-        endBatch(bufferSource);
-    }
-
-    default void renderTextInBatch(String text, ResolvedTextStyle style, float x, float y, MultiBufferSource buffers) {
         var effectiveStyle = Style.EMPTY
                 .withBold(style.bold())
                 .withItalic(style.italic())
@@ -179,19 +162,28 @@ public interface RenderContext extends LoaderRenderContext {
                 .withStrikethrough(style.strikethrough())
                 .withFont(style.font());
 
-        var matrix = poseStack().last().pose();
-        if (style.fontScale() != 1) {
-            matrix = new Matrix4f(matrix);
+        var pose = guiGraphics().pose();
 
-            matrix.scale(style.fontScale(), style.fontScale(), 1);
-            matrix.translate(new Vector3f(x / style.fontScale(), y / style.fontScale(), 0));
+        boolean popPose = false;
+        if (style.fontScale() != 1) {
+            pose.pushMatrix();
+            pose.scale(style.fontScale(), style.fontScale());
+            pose.translate(x / style.fontScale(), y / style.fontScale());
             x = 0;
             y = 0;
+            popPose = true;
         }
 
-        font().drawInBatch(Component.literal(text).withStyle(effectiveStyle), x, y, resolveColor(style.color()),
-                style.dropShadow(),
-                matrix, buffers, Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
+        guiGraphics().text(
+                font(),
+                Component.literal(text).withStyle(effectiveStyle),
+                (int) x, (int) y,
+                resolveColor(style.color()),
+                style.dropShadow());
+
+        if (popPose) {
+            pose.popMatrix();
+        }
     }
 
     default void fillRect(int x, int y, int width, int height, ColorValue color) {
@@ -200,6 +192,15 @@ public interface RenderContext extends LoaderRenderContext {
 
     default void fillRect(LytRect rect, ColorValue color) {
         fillRect(rect, color, color, color, color);
+    }
+
+    default void fillRect(RenderPipeline pipeline, LytRect rect, ColorValue color) {
+        fillRect(pipeline, rect, color, color, color, color);
+    }
+
+    default void fillRect(LytRect rect, ColorValue topLeft, ColorValue topRight, ColorValue bottomRight,
+            ColorValue bottomLeft) {
+        fillRect(RenderPipelines.GUI, rect, topLeft, topRight, bottomRight, bottomLeft);
     }
 
     default void fillGradientVertical(LytRect rect, ColorValue top, ColorValue bottom) {
@@ -218,22 +219,13 @@ public interface RenderContext extends LoaderRenderContext {
         fillGradientHorizontal(new LytRect(x, y, width, height), left, right);
     }
 
-    default MultiBufferSource.BufferSource beginBatch() {
-        return Minecraft.getInstance().renderBuffers().bufferSource();
-    }
-
-    default void endBatch(MultiBufferSource.BufferSource batch) {
-        batch.endBatch();
-    }
-
     default void renderItem(ItemStack stack, int x, int y, float width, float height) {
         renderItem(stack, x, y, 0, width, height);
     }
 
-    default void renderFluid(Fluid fluid, int x, int y, int z, int width, int height) {
+    default void renderFluid(Fluid fluid, int x, int y, int width, int height) {
         FluidBlitter.create(fluid)
                 .dest(x, y, width, height)
-                .zOffset(z)
                 .blit(guiGraphics());
     }
 
@@ -246,22 +238,10 @@ public interface RenderContext extends LoaderRenderContext {
     }
 
     default void pushScissor(LytRect bounds) {
-        var dest = new Vector3f();
-        var pose = poseStack().last().pose();
-        pose.transformPosition(bounds.x(), bounds.y(), 0, dest);
-        var left = dest.x;
-        var top = dest.y;
-        pose.transformPosition(bounds.right(), bounds.bottom(), 0, dest);
-        guiGraphics().flush(); // Previously recorded draws should not use the scissor rect
-        guiGraphics().enableScissor(
-                (int) left,
-                (int) top,
-                (int) dest.x,
-                (int) dest.y);
+        guiGraphics().enableScissor(bounds.x(), bounds.y(), bounds.right(), bounds.bottom());
     }
 
     default void popScissor() {
-        guiGraphics().flush(); // The recorded draws must be flushed before the scissor rect is reset
         guiGraphics().disableScissor();
     }
 

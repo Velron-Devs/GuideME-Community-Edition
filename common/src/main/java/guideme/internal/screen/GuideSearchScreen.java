@@ -31,18 +31,20 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 public class GuideSearchScreen extends DocumentScreen {
     /**
      * This ID refers to this screen as a built-in page.
      */
-    public static final ResourceLocation PAGE_ID = GuideME.makeId("search");
+    public static final Identifier PAGE_ID = GuideME.makeId("search");
 
     private static final int MIN_TITLE_HEIGHT = 16;
 
@@ -99,7 +101,7 @@ public class GuideSearchScreen extends DocumentScreen {
     }
 
     @Override
-    public void navigateTo(ResourceLocation pageId) {
+    public void navigateTo(Identifier pageId) {
     }
 
     @Override
@@ -166,8 +168,8 @@ public class GuideSearchScreen extends DocumentScreen {
             var icon = NavigationUtil.createNavigationIcon(page);
 
             var image = new LytItemImage();
-            if (!icon.icon().isEmpty()) {
-                image.setItem(icon.icon());
+            if (icon != null) {
+                image.setItem(icon.iconFactory().get());
             }
             searchResultItem.append(image);
 
@@ -210,10 +212,9 @@ public class GuideSearchScreen extends DocumentScreen {
     }
 
     @Override
-    protected void scaledRender(GuiGraphics guiGraphics, RenderContext context, int mouseX, int mouseY,
+    protected void scaledExtractRenderState(GuiGraphicsExtractor guiGraphics, RenderContext context, int mouseX,
+            int mouseY,
             float partialTick) {
-        renderBlurredBackground(partialTick);
-
         context.fillIcon(screenRect, GuiAssets.GUIDE_BACKGROUND, SymbolicColor.GUIDE_SCREEN_BACKGROUND);
 
         Blitter.texture(GuideME.makeId("textures/guide/buttons.png"), 64, 64)
@@ -239,22 +240,13 @@ public class GuideSearchScreen extends DocumentScreen {
             renderDocument(context);
         }
 
-        var poseStack = guiGraphics.pose();
-        poseStack.pushPose();
-        poseStack.translate(0, 0, 200);
+        guiGraphics.nextStratum();
 
         renderTitle(documentRect, context);
 
-        super.scaledRender(guiGraphics, context, mouseX, mouseY, partialTick);
-
-        poseStack.popPose();
+        super.scaledExtractRenderState(guiGraphics, context, mouseX, mouseY, partialTick);
 
         renderDocumentTooltip(guiGraphics, mouseX, mouseY, partialTick);
-    }
-
-    @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Stub this out otherwise vanilla renders a background on top of our content
     }
 
     private void renderTitle(LytRect documentRect, RenderContext context) {
@@ -276,11 +268,11 @@ public class GuideSearchScreen extends DocumentScreen {
     }
 
     @Override
-    protected boolean documentClicked(UiPoint documentPoint, int button) {
-        if (button == 3) {
+    protected boolean documentClicked(UiPoint documentPoint, MouseButtonInfo button) {
+        if (button.button() == GLFW.GLFW_MOUSE_BUTTON_4) {
             GuideNavigation.navigateBack(guide);
             return true;
-        } else if (button == 4) {
+        } else if (button.button() == GLFW.GLFW_MOUSE_BUTTON_5) {
             GuideNavigation.navigateForward(guide);
             return true;
         }

@@ -1,6 +1,5 @@
 package guideme.internal.screen;
 
-import com.mojang.blaze3d.Blaze3D;
 import guideme.color.SymbolicColor;
 import guideme.document.LytPoint;
 import guideme.document.LytRect;
@@ -19,16 +18,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import net.minecraft.world.phys.Vec2;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
+import org.lwjgl.glfw.GLFW;
 
 public class GuideNavBar extends AbstractWidget {
     public static final int WIDTH_OPEN = 150;
@@ -65,7 +66,7 @@ public class GuideNavBar extends AbstractWidget {
      * that the user can still collapse the ancestors of the current page.
      */
     @Nullable
-    private ResourceLocation revealedPageId;
+    private Identifier revealedPageId;
 
     private int scrollOffset;
 
@@ -82,13 +83,13 @@ public class GuideNavBar extends AbstractWidget {
     }
 
     @Override
-    public void onClick(double mouseX, double mouseY) {
+    public void onClick(MouseButtonEvent event, boolean doubleClick) {
         if (state != State.OPENING && state != State.OPEN) {
             return;
         }
 
-        var vpPos = getViewportPoint(mouseX, mouseY);
-        var row = pickRow(mouseX, mouseY);
+        var vpPos = getViewportPoint(event.x(), event.y());
+        var row = pickRow(event.x(), event.y());
         if (row == null || vpPos == null) {
             return;
         }
@@ -116,7 +117,7 @@ public class GuideNavBar extends AbstractWidget {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (state != State.OPENING && state != State.OPEN) {
             return false;
         }
@@ -146,7 +147,7 @@ public class GuideNavBar extends AbstractWidget {
     }
 
     @Override
-    public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         // Check if we need to re-layout
         var currentNavTree = screen.getGuide().getNavigationTree();
         if (currentNavTree != this.navTree) {
@@ -174,7 +175,7 @@ public class GuideNavBar extends AbstractWidget {
 
         var renderContext = new SimpleRenderContext(graphics);
 
-        double currentTime = Blaze3D.getTime();
+        double currentTime = GLFW.glfwGetTime();
 
         boolean containsMouse = (mouseX >= getX() && mouseY >= getY() && mouseX < getX() + width
                 && mouseY <= getY() + height);
@@ -229,9 +230,9 @@ public class GuideNavBar extends AbstractWidget {
             renderContext.fillGradientHorizontal(getX(), getY(), width, height, SymbolicColor.NAVBAR_BG_TOP,
                     SymbolicColor.NAVBAR_BG_BOTTOM);
 
-            var p1 = new Vec2(width - WIDTH_CLOSED + WIDTH_CLOSED - 4, height / 2f);
-            var p2 = new Vec2(width - WIDTH_CLOSED + 4, height / 2f - 5);
-            var p3 = new Vec2(width - WIDTH_CLOSED + 4, height / 2f + 5);
+            var p1 = new Vector2f(width - WIDTH_CLOSED + WIDTH_CLOSED - 4, height / 2f);
+            var p2 = new Vector2f(width - WIDTH_CLOSED + 4, height / 2f - 5);
+            var p3 = new Vector2f(width - WIDTH_CLOSED + 4, height / 2f + 5);
 
             renderContext.fillTriangle(p1, p2, p3, SymbolicColor.NAVBAR_EXPAND_ARROW);
         } else if (!isPinned()) {
@@ -243,8 +244,8 @@ public class GuideNavBar extends AbstractWidget {
             graphics.enableScissor(getX(), getY(), getX() + width, getY() + height);
 
             var pose = graphics.pose();
-            pose.pushPose();
-            pose.translate(getX(), getY() - scrollOffset, 0);
+            pose.pushMatrix();
+            pose.translate(getX(), getY() - scrollOffset);
 
             var viewport = renderContext.viewport();
 
@@ -260,21 +261,14 @@ public class GuideNavBar extends AbstractWidget {
                 renderContext.fillRect(currentRow.getBounds(), SymbolicColor.NAVBAR_ROW_CURRENT);
             }
 
-            // Render Text in batch
-            var buffers = renderContext.beginBatch();
-            for (var row : rows) {
-                if (!row.isVisible(viewport)) {
-                    continue; // Cull this row, it's not in the viewport
-                }
-                row.paragraph.renderBatch(renderContext, buffers);
-            }
-            renderContext.endBatch(buffers);
-
             // Render decorations, icons, etc.
             for (var row : rows) {
                 if (!row.isVisible(viewport)) {
                     continue; // Cull this row, it's not in the viewport
                 }
+
+                row.paragraph.render(renderContext);
+
                 if (row.hasChildren) {
                     var color = row == hoveredRow ? SymbolicColor.LINK : SymbolicColor.BODY_TEXT;
                     var bounds = row.getBounds();
@@ -286,15 +280,16 @@ public class GuideNavBar extends AbstractWidget {
                     }
                 }
 
-                var icon = row.node.iconFactory().get();
-                if (!icon.isEmpty()) {
-                    renderContext.renderItem(icon, row.paragraph.getBounds().x() - 9, row.paragraph.getBounds().y(), 1,
+                if (row.node.iconFactory() != null) {
+                    var icon = row.node.iconFactory().get();
+                    renderContext.renderItem(icon, row.paragraph.getBounds().x() - 9,
+                            row.paragraph.getBounds().y(), 1,
                             8,
                             8);
                 }
             }
 
-            pose.popPose();
+            pose.popMatrix();
 
             graphics.disableScissor();
         }
@@ -356,7 +351,7 @@ public class GuideNavBar extends AbstractWidget {
     }
 
     @Nullable
-    private Row findRow(@Nullable ResourceLocation pageId) {
+    private Row findRow(@Nullable Identifier pageId) {
         if (pageId == null) {
             return null;
         }
@@ -371,7 +366,7 @@ public class GuideNavBar extends AbstractWidget {
     /**
      * Expands all ancestors of the given page's row and scrolls it into view.
      */
-    private void revealPage(@Nullable ResourceLocation pageId) {
+    private void revealPage(@Nullable Identifier pageId) {
         var row = findRow(pageId);
         if (row == null) {
             return;
@@ -399,7 +394,7 @@ public class GuideNavBar extends AbstractWidget {
             // Reserve the expand/collapse indicator column for every row so sibling icons and text align.
             int indent = row.depth * ROW_INDENT + PARENT_ROW_INDENT;
 
-            if (!row.node.iconFactory().get().isEmpty()) {
+            if (row.node.iconFactory() != null) {
                 indent += 8; // Indent for icon;
             }
 

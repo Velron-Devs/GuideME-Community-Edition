@@ -7,31 +7,40 @@ import guideme.internal.GuideReloadListener;
 import guideme.internal.command.GuideClientCommand;
 import guideme.internal.command.StructureCommands;
 import guideme.internal.hotkey.OpenGuideHotkey;
-import guideme.internal.item.GuideItem;
-import guideme.internal.neoforge.data.GuideMELanguageProvider;
+import guideme.internal.item.GuideItemDispatchUnbaked;
 import guideme.internal.neoforge.data.GuideMEModelProvider;
-import guideme.internal.neoforge.item.GuideItemDispatchModelLoader;
+import guideme.internal.neoforge.data.localization.GuideMELanguageProvider;
+import guideme.internal.neoforge.data.localization.languages.SpanishLanguageProvider;
+import guideme.internal.scene.ScenePictureInPictureRenderer;
+import guideme.internal.siteexport.ExportFeedbackSink;
+import guideme.internal.siteexport.SiteExportOnStartup;
+import guideme.internal.siteexport.TextureDownloader;
+import guideme.internal.util.Blitter;
 import guideme.render.GuiAssets;
-import guideme.scene.GuidebookLevelRenderer;
+import guideme.scene.annotation.InWorldAnnotationRenderer;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.ModelEvent;
+import net.neoforged.neoforge.client.event.RecipesReceivedEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterItemModelsEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
@@ -67,17 +76,18 @@ public class GuideMENeoForgeClient {
                 evt.getEntity(), evt.getItemStack(), evt.getFlags(), evt.getToolTip()));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post evt) -> OpenGuideHotkey.onClientTickEnd());
 
-        modBus.addListener((ModelEvent.RegisterAdditional e) -> {
-            e.register(new ModelResourceLocation(GuideItem.BASE_MODEL_ID, ModelResourceLocation.STANDALONE_VARIANT));
-        });
-        modBus.addListener((ModelEvent.RegisterGeometryLoaders e) -> e.register(
-                GuideItemDispatchModelLoader.ID, new GuideItemDispatchModelLoader()));
+        modBus.addListener(this::registerItemModel);
+        modBus.addListener(this::registerRenderPipelines);
+        modBus.addListener(this::registerPipRenderers);
 
-        modBus.addListener((RegisterClientReloadListenersEvent evt) -> {
-            evt.registerReloadListener(new GuideReloadListener());
-        });
+        modBus.addListener((AddClientReloadListenersEvent evt) -> evt.addListener(GuideReloadListener.ID,
+                new GuideReloadListener()));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre evt) -> client.tick());
-        modBus.addListener((ModelEvent.BakingCompleted e) -> GuidebookLevelRenderer.freeMeshCaches());
+
+        NeoForge.EVENT_BUS.addListener(
+                (RecipesReceivedEvent e) -> client.onReceiveRecipes(e.getRecipeMap(), e.getRecipeTypes()));
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn e) -> client.onPlayerConnect());
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> client.onPlayerDisconnect());
 
         var screenReplacer = GuideOnStartup.createScreenReplacer();
         if (screenReplacer != null) {
@@ -89,21 +99,48 @@ public class GuideMENeoForgeClient {
             });
         }
 
+        SiteExportOnStartup.init();
+
         modContainer.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }
 
     private void resetSprites(TextureAtlasStitchedEvent event) {
-        if (event.getAtlas().location().equals(GuiAssets.GUI_SPRITE_ATLAS)) {
+        if (event.getAtlas().location().equals(AtlasIds.GUI)) {
             GuiAssets.resetSprites();
         }
     }
 
+    private void registerItemModel(RegisterItemModelsEvent event) {
+        event.register(GuideItemDispatchUnbaked.ID, GuideItemDispatchUnbaked.CODEC);
+    }
+
+    private void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
+        event.registerPipeline(Blitter.GUI_TEXTURED_OPAQUE);
+        event.registerPipeline(TextureDownloader.COPY_BLIT);
+        event.registerPipeline(InWorldAnnotationRenderer.OCCLUDED_PIPELINE);
+    }
+
+    private void registerPipRenderers(RegisterPictureInPictureRenderersEvent event) {
+        event.register(ScenePictureInPictureRenderer.State.class, ScenePictureInPictureRenderer::new);
+    }
+
     private void registerHotkeys(RegisterKeyMappingsEvent e) {
+        e.registerCategory(GuideMEClient.KEYBIND_CATEGORY);
         e.register(OpenGuideHotkey.getHotkey());
     }
 
     private void registerClientCommands(RegisterClientCommandsEvent evt) {
-        GuideClientCommand.register(evt.getDispatcher(), CommandSourceStack::sendFailure);
+        GuideClientCommand.register(evt.getDispatcher(), source -> new ExportFeedbackSink() {
+            @Override
+            public void sendFeedback(Component message) {
+                source.sendSystemMessage(message);
+            }
+
+            @Override
+            public void sendError(Component message) {
+                source.sendFailure(message);
+            }
+        });
     }
 
     // These are meant for command blocks only usable in single player
@@ -111,11 +148,13 @@ public class GuideMENeoForgeClient {
         StructureCommands.register(event.getDispatcher());
     }
 
-    private void gatherData(GatherDataEvent event) {
+    private void gatherData(GatherDataEvent.Client event) {
         var gen = event.getGenerator();
         var packOutput = gen.getPackOutput();
-        gen.addProvider(event.includeClient(), new GuideMELanguageProvider(packOutput));
-        gen.addProvider(event.includeClient(), new GuideMEModelProvider(packOutput, event.getExistingFileHelper()));
+        gen.addProvider(true, new GuideMELanguageProvider(packOutput));
+        gen.addProvider(true, new SpanishLanguageProvider(packOutput, SpanishLanguageProvider.SPAIN));
+        gen.addProvider(true, new SpanishLanguageProvider(packOutput, SpanishLanguageProvider.MEXICO));
+        gen.addProvider(true, new GuideMEModelProvider(packOutput));
     }
 
     /**

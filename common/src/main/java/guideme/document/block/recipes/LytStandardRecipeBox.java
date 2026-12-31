@@ -9,7 +9,6 @@ import guideme.document.block.LytHBox;
 import guideme.document.block.LytParagraph;
 import guideme.document.block.LytSlotGrid;
 import guideme.document.block.LytVBox;
-import guideme.internal.util.Platform;
 import guideme.render.GuiAssets;
 import guideme.render.RenderContext;
 import guideme.scene.LytItemImage;
@@ -18,9 +17,12 @@ import guideme.siteexport.ResourceExporter;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.display.RecipeDisplay;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.ItemLike;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -109,8 +111,13 @@ public class LytStandardRecipeBox<T extends Recipe<?>> extends LytVBox implement
             return this;
         }
 
+        public Builder input(SlotDisplay display) {
+            this.input = LytSlotGrid.rowFromDisplays(List.of(display), false);
+            return this;
+        }
+
         public Builder input(Ingredient ingredient) {
-            this.input = LytSlotGrid.row(List.of(ingredient), false);
+            this.input = LytSlotGrid.rowFromIngredients(List.of(ingredient), false);
             return this;
         }
 
@@ -124,16 +131,33 @@ public class LytStandardRecipeBox<T extends Recipe<?>> extends LytVBox implement
             return this;
         }
 
-        public Builder output(ItemStack resultItem) {
+        public Builder output(ItemStackTemplate resultItem) {
             this.output = new LytSlotGrid(1, 1);
             this.output.setItem(0, 0, resultItem);
             return this;
         }
 
+        public Builder output(SlotDisplay display) {
+            this.output = new LytSlotGrid(1, 1);
+            this.output.setDisplay(0, 0, display);
+            return this;
+        }
+
+        public Builder outputFromResultOf(RecipeDisplay recipe) {
+            var resultDisplay = recipe.result();
+            if (resultDisplay.type() != SlotDisplay.Empty.TYPE) {
+                output(resultDisplay);
+            }
+            return this;
+        }
+
         public Builder outputFromResultOf(RecipeHolder<?> recipe) {
-            var resultItem = recipe.value().getResultItem(Platform.getClientRegistryAccess());
-            if (!resultItem.isEmpty()) {
-                output(resultItem);
+            for (var recipeDisplay : recipe.value().display()) {
+                var resultDisplay = recipeDisplay.result();
+                if (resultDisplay.type() != SlotDisplay.Empty.TYPE) {
+                    output(resultDisplay);
+                    break; // Only use the first
+                }
             }
             return this;
         }

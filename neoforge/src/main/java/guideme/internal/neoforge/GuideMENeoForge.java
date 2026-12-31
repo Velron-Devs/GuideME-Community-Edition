@@ -13,6 +13,7 @@ import net.minecraft.core.registries.Registries;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -24,7 +25,7 @@ public class GuideMENeoForge {
             .create(Registries.COMMAND_ARGUMENT_TYPE, GuideME.MOD_ID);
 
     public GuideMENeoForge(IEventBus modBus) {
-        DR_ITEMS.registerItem(GuideItem.ID.getPath(), GuideItem::new, GuideItem.PROPERTIES);
+        DR_ITEMS.registerItem(GuideItem.ID.getPath(), GuideItem::new);
 
         DR_ARGUMENT_TYPE_INFOS.register("guide_id", () -> ArgumentTypeInfos.registerByClass(GuideIdArgument.class,
                 SingletonArgumentInfo.contextFree(GuideIdArgument::argument)));
@@ -41,10 +42,18 @@ public class GuideMENeoForge {
         modBus.addListener(this::registerNetworking);
 
         NeoForge.EVENT_BUS.addListener(this::registerCommands);
+        NeoForge.EVENT_BUS.addListener(this::sendRecipes);
     }
 
     private void registerCommands(RegisterCommandsEvent event) {
         GuideCommand.register(event.getDispatcher());
+    }
+
+    /**
+     * Clients no longer get the recipes unless a mod asks for them.
+     */
+    private void sendRecipes(OnDatapackSyncEvent event) {
+        event.sendRecipes(GuideME.getSyncedRecipeTypes());
     }
 
     private void registerNetworking(RegisterPayloadHandlersEvent event) {

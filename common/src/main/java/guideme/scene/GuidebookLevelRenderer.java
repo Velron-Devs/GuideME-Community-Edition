@@ -1,47 +1,47 @@
 package guideme.scene;
 
-import com.mojang.blaze3d.platform.GlConst;
+import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import guideme.color.LightDarkMode;
 import guideme.internal.platform.ClientServices;
-import guideme.internal.platform.services.SceneBlockModel;
-import guideme.internal.platform.services.SpriteRecorder;
+import guideme.internal.scene.FakeRenderEnvironment;
+import guideme.internal.util.Platform;
 import guideme.scene.annotation.InWorldAnnotation;
 import guideme.scene.annotation.InWorldAnnotationRenderer;
 import guideme.scene.level.GuidebookLevel;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import net.minecraft.Util;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ItemBlockRenderTypes;
-import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.BlockQuadOutput;
+import net.minecraft.client.renderer.block.FluidRenderer;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.LightmapRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -51,16 +51,22 @@ public class GuidebookLevelRenderer {
 
     private static GuidebookLevelRenderer instance;
 
+    private final ProjectionMatrixBuffer projMatBuffer = new ProjectionMatrixBuffer(
+            "GuideME level renderer proj mat UBO");
+
     /**
-     * Cached scene geometry is freed when the scene hasn't been rendered for this long.
+     * Cached local player used for faking the render environment for vanilla and modded renderers. Cached since
+     * initializing it involves also creating a fake level et al.
      */
-    private static final long MESH_CACHE_EXPIRY_MS = 30_000;
+    @Nullable
+    private LocalPlayer fakePlayer;
 
-    private static final int INITIAL_MESH_BUFFER_SIZE = 256 * 1024;
-
-    private final GuidebookLightmap lightmap = new GuidebookLightmap();
-
-    private final Map<GuidebookLevel, SceneMeshCache> meshCaches = new IdentityHashMap<>();
+    /**
+     * The registries the cached fake player was built against. The fake player embeds them, so it has to be rebuilt
+     * whenever the client switches to a world that has different one.
+     */
+    @Nullable
+    private RegistryAccess fakePlayerRegistries;
 
     public static GuidebookLevelRenderer getInstance() {
         RenderSystem.assertOnRenderThread();
@@ -72,54 +78,42 @@ public class GuidebookLevelRenderer {
 
     public void render(GuidebookLevel level,
             CameraSettings cameraSettings,
+            MultiBufferSource.BufferSource buffers,
             Collection<InWorldAnnotation> annotations,
             LightDarkMode lightDarkMode) {
-        var meshCache = meshCaches.computeIfAbsent(level, ignored -> new SceneMeshCache());
-        meshCache.lastUsed = Util.getMillis();
-        render(level, cameraSettings, annotations, lightDarkMode, meshCache);
-    }
-
-    /**
-     * @param meshCache The cache to draw the block and fluid geometry from. It's rebuilt if it's out of date.
-     */
-    void render(GuidebookLevel level,
-            CameraSettings cameraSettings,
-            Collection<InWorldAnnotation> annotations,
-            LightDarkMode lightDarkMode,
-            SceneMeshCache meshCache) {
-
-        lightmap.update(level);
-
-        RenderSystem.clear(GlConst.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
 
         level.onRenderFrame();
 
-        RenderSystem.setShaderGameTime(level.getGameTime(), level.getPartialTick());
+        var minecraft = Minecraft.getInstance();
+        var gameRenderer = minecraft.gameRenderer;
+        var deltaTracker = new DeltaTracker() {
+            @Override
+            public float getGameTimeDeltaTicks() {
+                throw new UnsupportedOperationException();
+            }
 
-        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        render(level, cameraSettings, buffers, annotations, lightDarkMode, meshCache);
-        buffers.endBatch();
+            @Override
+            public float getGameTimeDeltaPartialTick(boolean runsNormally) {
+                return level.getPartialTick();
+            }
 
-        // Do not clear depth here anymore, since we clear it after rendering the document
-    }
+            @Override
+            public float getRealtimeDeltaTicks() {
+                throw new UnsupportedOperationException();
+            }
+        };
 
-    public void render(GuidebookLevel level,
-            CameraSettings cameraSettings,
-            MultiBufferSource.BufferSource buffers,
-            Collection<InWorldAnnotation> annotations,
-            LightDarkMode lightDarkMode) {
-        try (var meshCache = new SceneMeshCache()) {
-            render(level, cameraSettings, buffers, annotations, lightDarkMode, meshCache);
-        }
-    }
-
-    private void render(GuidebookLevel level,
-            CameraSettings cameraSettings,
-            MultiBufferSource.BufferSource buffers,
-            Collection<InWorldAnnotation> annotations,
-            LightDarkMode lightDarkMode,
-            SceneMeshCache meshCache) {
-        lightmap.update(level);
+        var globalSettingsUniform = gameRenderer.getGlobalSettingsUniform();
+        globalSettingsUniform
+                .update(
+                        cameraSettings.getViewportSize().width(),
+                        cameraSettings.getViewportSize().height(),
+                        minecraft.options.glintStrength().get(),
+                        level.getGameTime(),
+                        deltaTracker,
+                        minecraft.options.getMenuBackgroundBlurriness(),
+                        Vec3.ZERO,
+                        minecraft.options.textureFiltering().get() == TextureFilteringMethod.RGSS);
 
         var lightEngine = level.getLightEngine();
         while (lightEngine.hasLightWork()) {
@@ -130,435 +124,166 @@ public class GuidebookLevelRenderer {
         var viewMatrix = cameraSettings.getViewMatrix();
 
         // Essentially disable level fog
-        RenderSystem.setShaderFogColor(1, 1, 1, 0);
-        RenderSystem.setShaderFogStart(0);
-        RenderSystem.setShaderFogEnd(1000);
-        RenderSystem.setShaderFogShape(FogShape.SPHERE);
+        RenderSystem.setShaderFog(gameRenderer.fogRenderer.getBuffer(FogRenderer.FogMode.NONE));
 
         var modelViewStack = RenderSystem.getModelViewStack();
         modelViewStack.pushMatrix();
         modelViewStack.identity();
         modelViewStack.mul(viewMatrix);
-        RenderSystem.applyModelViewMatrix();
         RenderSystem.backupProjectionMatrix();
-        RenderSystem.setProjectionMatrix(projectionMatrix, VertexSorting.ORTHOGRAPHIC_Z);
+        RenderSystem.setProjectionMatrix(projMatBuffer.getBuffer(projectionMatrix), ProjectionType.ORTHOGRAPHIC);
 
         var lightDirection = new Vector4f(15 / 90f, .35f, 1, 0);
         var lightTransform = new Matrix4f(viewMatrix);
         lightTransform.invert();
         lightTransform.transform(lightDirection);
 
-        Lighting.setupLevel();
+        gameRenderer.getLighting().updateLevel(CardinalLighting.Type.DEFAULT);
+        gameRenderer.getLighting().setupFor(Lighting.Entry.LEVEL);
 
-        // Render types only turn this off, and expect it to be on. It can be off when exporting a guide.
-        RenderSystem.enableCull();
+        var previousUseUiLightmap = gameRenderer.useUiLightmap;
+        gameRenderer.useUiLightmap = false;
+        var renderState = new LightmapRenderState();
+        renderState.needsUpdate = true;
+        gameRenderer.lightmap.render(renderState);
+        try {
+            renderContent(level, buffers, gameRenderer.getFeatureRenderDispatcher(), new PoseStack());
 
-        renderContent(level, buffers, meshCache);
+            InWorldAnnotationRenderer.render(buffers, annotations, lightDarkMode);
 
-        InWorldAnnotationRenderer.render(buffers, annotations, lightDarkMode);
+            buffers.endBatch();
+        } finally {
+            gameRenderer.useUiLightmap = previousUseUiLightmap;
+            gameRenderer.getGameRenderState().lightmapRenderState.needsUpdate = true;
+            gameRenderer.lightmap.render(gameRenderer.getGameRenderState().lightmapRenderState);
+        }
 
         modelViewStack.popMatrix();
-        RenderSystem.applyModelViewMatrix();
         RenderSystem.restoreProjectionMatrix();
-
-        Lighting.setupFor3DItems(); // Reset to GUI lighting
     }
 
     /**
-     * Render without any setup. Since the content is meant to be captured from {@code buffers}, block and fluid
-     * geometry is tessellated into them instead of being drawn from a cache.
+     * Render without any setup.
      */
-    public void renderContent(GuidebookLevel level, MultiBufferSource.BufferSource buffers) {
-        RenderSystem.runAsFancy(() -> {
-            var translucentBlocks = renderBlocks(level, buffers);
-            renderBlockEntities(level, buffers, level.getPartialTick());
-            renderEntities(level, buffers, level.getPartialTick());
-            renderTranslucentBlocks(level, buffers, translucentBlocks);
-            buffers.endBatch();
-        });
-    }
+    public void renderContent(GuidebookLevel level, MultiBufferSource.BufferSource buffers,
+            FeatureRenderDispatcher featureRenderDispatcher, PoseStack poseStack) {
+        try (var fake = FakeRenderEnvironment.create(getFakePlayer())) {
+            renderBlocks(level, buffers, false, poseStack);
+            renderBlockEntities(level, featureRenderDispatcher, level.getPartialTick(), poseStack);
+            renderEntities(level, level.getPartialTick(), poseStack, featureRenderDispatcher);
 
-    /**
-     * @param meshCache The cache to draw the block and fluid geometry from. It's rebuilt if it's out of date.
-     */
-    private void renderContent(GuidebookLevel level, MultiBufferSource.BufferSource buffers,
-            SceneMeshCache meshCache) {
-        RenderSystem.runAsFancy(() -> {
-            prepareMeshCache(level, meshCache);
-            for (var sprite : meshCache.getAnimatedSprites()) {
-                SodiumCompat.markSpriteActive(sprite);
-            }
-            for (var fluidState : meshCache.getFluids()) {
-                markFluidSpritesActive(fluidState);
-            }
-            renderBlockEntities(level, buffers, level.getPartialTick());
-            renderEntities(level, buffers, level.getPartialTick());
-
-            // The order comes from LevelRenderer#renderLevel
-            buffers.endBatch(RenderType.entitySolid(TextureAtlas.LOCATION_BLOCKS));
-            buffers.endBatch(RenderType.entityCutout(TextureAtlas.LOCATION_BLOCKS));
-            buffers.endBatch(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
-            buffers.endBatch(RenderType.entitySmoothCutout(TextureAtlas.LOCATION_BLOCKS));
-
-            // These would normally be pre-baked, but they are not for us
-            for (var layer : RenderType.chunkBufferLayers()) {
-                if (layer != RenderType.translucent()) {
-                    drawMeshCache(meshCache, layer);
-                    buffers.endBatch(layer);
-                }
-            }
-
-            buffers.endBatch(RenderType.solid());
-            buffers.endBatch(RenderType.endPortal());
-            buffers.endBatch(RenderType.endGateway());
-            buffers.endBatch(Sheets.solidBlockSheet());
-            buffers.endBatch(Sheets.cutoutBlockSheet());
-            buffers.endBatch(Sheets.bedSheet());
-            buffers.endBatch(Sheets.shulkerBoxSheet());
-            buffers.endBatch(Sheets.signSheet());
-            buffers.endBatch(Sheets.hangingSignSheet());
-            buffers.endBatch(Sheets.chestSheet());
             buffers.endLastBatch();
 
-            drawMeshCache(meshCache, RenderType.translucent());
-            buffers.endBatch(RenderType.translucent());
-        });
-    }
-
-    /**
-     * Rebuilds the cached block and fluid geometry if it is out of date.
-     */
-    private static void prepareMeshCache(GuidebookLevel level, SceneMeshCache meshCache) {
-        RenderSystem.assertOnRenderThread();
-
-        var key = new SceneMeshCache.Key(
-                level.getRevision(),
-                Minecraft.useAmbientOcclusion(),
-                Minecraft.getInstance().options.graphicsMode().get());
-        if (!meshCache.isUpToDate(key)) {
-            meshCache.clear();
-            buildMeshCache(level, meshCache);
-            meshCache.markBuilt(key);
-        }
-    }
-
-    /**
-     * Tessellates the block and fluid geometry into a separate buffer per render type and uploads them to the GPU.
-     */
-    private static void buildMeshCache(GuidebookLevel level, SceneMeshCache meshCache) {
-        var bufferSource = new CapturingBufferSource(meshCache);
-        try {
-            var translucentBlocks = renderBlocks(level, bufferSource);
-            renderTranslucentBlocks(level, bufferSource, translucentBlocks);
-
-            for (var entry : bufferSource.captures.entrySet()) {
-                var renderType = entry.getKey();
-                var capture = entry.getValue();
-                var mesh = capture.builder().build();
-                if (mesh == null) {
-                    continue; // No vertices
+            // Clear all non-transparent buffers: !sortOnUpload() should be a good approximation
+            var startedTypes = new ArrayList<>(buffers.startedBuilders.keySet());
+            for (var type : startedTypes) {
+                if (!type.sortOnUpload()) {
+                    buffers.endBatch(type);
                 }
-
-                if (renderType.sortOnUpload()) {
-                    // This is what MultiBufferSource.BufferSource would do when drawing it immediately
-                    mesh.sortQuads(capture.bytes(), RenderSystem.getVertexSorting());
-                }
-
-                var vertexBuffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
-                meshCache.addBuffer(renderType, vertexBuffer);
-                vertexBuffer.bind();
-                vertexBuffer.upload(mesh); // Also closes the mesh
-                VertexBuffer.unbind();
             }
-        } finally {
-            for (var capture : bufferSource.captures.values()) {
-                capture.bytes().close();
-            }
+
+            renderBlocks(level, buffers, true, poseStack);
+
+            buffers.endBatch();
         }
+    }
 
-        // Fluids don't pass their sprites to the vertex consumer, so remember the fluids instead
-        level.getFilledBlocks().forEach(pos -> {
-            var fluidState = level.getBlockState(pos).getFluidState();
-            if (!fluidState.isEmpty()) {
-                meshCache.addFluid(fluidState);
-            }
-        });
+    private LocalPlayer getFakePlayer() {
+        var registries = Platform.getClientRegistryAccess();
+        if (fakePlayer == null || fakePlayerRegistries != registries) {
+            fakePlayer = FakeRenderEnvironment.createFakePlayer(registries);
+            fakePlayerRegistries = registries;
+        }
+        return fakePlayer;
     }
 
     /**
-     * Draws the cached geometry for one render type with the current model-view and projection matrices.
-     */
-    private static void drawMeshCache(SceneMeshCache meshCache, RenderType renderType) {
-        var vertexBuffer = meshCache.getBuffer(renderType);
-        if (vertexBuffer == null) {
-            return;
-        }
-
-        renderType.setupRenderState();
-        var shader = RenderSystem.getShader();
-        if (shader != null) {
-            vertexBuffer.bind();
-            vertexBuffer.drawWithShader(RenderSystem.getModelViewMatrix(), RenderSystem.getProjectionMatrix(), shader);
-            VertexBuffer.unbind();
-        }
-        renderType.clearRenderState();
-    }
-
-    /**
-     * Captures geometry in a separate buffer per render type and records the animated sprites used by block models.
-     */
-    private static class CapturingBufferSource implements MultiBufferSource {
-        private final Map<RenderType, Capture> captures = new HashMap<>();
-        private final SceneMeshCache meshCache;
-
-        CapturingBufferSource(SceneMeshCache meshCache) {
-            this.meshCache = meshCache;
-        }
-
-        @Override
-        public VertexConsumer getBuffer(RenderType renderType) {
-            return captures.computeIfAbsent(renderType, rt -> {
-                var bytes = new ByteBufferBuilder(INITIAL_MESH_BUFFER_SIZE);
-                var builder = new BufferBuilder(bytes, rt.mode(), rt.format());
-                return new Capture(bytes, builder, new SpriteRecordingVertexConsumer(builder, meshCache));
-            }).consumer();
-        }
-    }
-
-    private record Capture(ByteBufferBuilder bytes, BufferBuilder builder, VertexConsumer consumer) {
-    }
-
-    /**
-     * {@link ModelBlockRenderer} passes block quads to this {@code putBulkData} overload (the other overload delegates
-     * to it), which lets us record their sprites.
-     */
-    private record SpriteRecordingVertexConsumer(VertexConsumer delegate,
-            SceneMeshCache meshCache) implements LoaderVertexConsumer, SpriteRecorder {
-        @Override
-        public void recordSprite(TextureAtlasSprite sprite) {
-            if (sprite.contents().animatedTexture != null) {
-                meshCache.addAnimatedSprite(sprite);
-            }
-        }
-
-        @Override
-        public void putBulkData(PoseStack.Pose pose, BakedQuad quad, float[] brightness, float red, float green,
-                float blue, float alpha, int[] lightmap, int packedOverlay, boolean readExistingColor) {
-            recordSprite(quad.getSprite());
-            delegate.putBulkData(pose, quad, brightness, red, green, blue, alpha, lightmap, packedOverlay,
-                    readExistingColor);
-        }
-
-        @Override
-        public VertexConsumer addVertex(float x, float y, float z) {
-            delegate.addVertex(x, y, z);
-            return this;
-        }
-
-        @Override
-        public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay,
-                int packedLight, float normalX, float normalY, float normalZ) {
-            delegate.addVertex(x, y, z, color, u, v, packedOverlay, packedLight, normalX, normalY, normalZ);
-        }
-
-        @Override
-        public VertexConsumer setColor(int red, int green, int blue, int alpha) {
-            delegate.setColor(red, green, blue, alpha);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv(float u, float v) {
-            delegate.setUv(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv1(int u, int v) {
-            delegate.setUv1(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv2(int u, int v) {
-            delegate.setUv2(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setNormal(float x, float y, float z) {
-            delegate.setNormal(x, y, z);
-            return this;
-        }
-    }
-
-    /**
-     * Frees all cached scene geometry. Scenes that are still shown rebuild it the next time they are rendered.
+     * Drops the cached fake player so that leaving a world does not keep that world's registries alive.
      */
     @ApiStatus.Internal
-    public static void freeMeshCaches() {
-        if (instance == null) {
-            return;
-        }
-
-        for (var meshCache : instance.meshCaches.values()) {
-            meshCache.close();
-        }
-        instance.meshCaches.clear();
+    public void clearCache() {
+        fakePlayer = null;
+        fakePlayerRegistries = null;
     }
 
-    /**
-     * Frees cached scene geometry that hasn't been used recently. The guide screen frees all cached geometry when it
-     * changes pages or closes, so this is for scenes rendered elsewhere.
-     */
-    @ApiStatus.Internal
-    public static void freeUnusedMeshCaches() {
-        if (instance == null) {
-            return;
-        }
+    private static RenderType getBlockRenderType(ChunkSectionLayer layer) {
+        return switch (layer) {
+            case SOLID -> RenderTypes.solidMovingBlock();
+            case CUTOUT -> RenderTypes.cutoutMovingBlock();
+            case TRANSLUCENT -> RenderTypes.translucentMovingBlock();
+        };
+    }
 
-        var now = Util.getMillis();
-        var it = instance.meshCaches.values().iterator();
+    private void renderBlocks(GuidebookLevel level, MultiBufferSource buffers, boolean translucent,
+            PoseStack poseStack) {
+        var minecraft = Minecraft.getInstance();
+        boolean ambientOcclusion = minecraft.options.ambientOcclusion().get();
+        var blockRenderer = new ModelBlockRenderer(ambientOcclusion, true, minecraft.getBlockColors());
+        var modelManager = minecraft.getModelManager();
+        var fluidModelSet = modelManager.getFluidStateModelSet();
+        var fluidRenderer = new FluidRenderer(fluidModelSet);
+
+        BlockQuadOutput quadOutput = (x, y, z, quad, instance) -> {
+            var layer = quad.materialInfo().layer();
+            if (layer.translucent() == translucent) {
+                var builder = buffers.getBuffer(getBlockRenderType(layer));
+                builder.putBakedQuad(poseStack.last(), quad, instance);
+            }
+        };
+
+        var it = level.getFilledBlocks().iterator();
         while (it.hasNext()) {
-            var meshCache = it.next();
-            if (now - meshCache.lastUsed > MESH_CACHE_EXPIRY_MS) {
-                meshCache.close();
-                it.remove();
-            }
-        }
-    }
-
-    /**
-     * Renders all non-translucent block and fluid geometry
-     * 
-     * @return the blocks that still have translucent geometry to render, so that the translucent pass can reuse the
-     *         model data computed here.
-     */
-    private static List<DeferredBlock> renderBlocks(GuidebookLevel level, MultiBufferSource buffers) {
-        var blockRenderDispatcher = Minecraft.getInstance().getBlockRenderer();
-        var poseStack = new PoseStack();
-        var translucentBlocks = new ArrayList<DeferredBlock>();
-
-        // Normally only enabled while compiling chunk sections, this caches light values for ambient occlusion
-        ModelBlockRenderer.enableCaching();
-        try {
-            level.getFilledBlocks().forEach(pos -> {
-                var blockState = level.getBlockState(pos);
-                var fluidState = blockState.getFluidState();
-                boolean translucentFluid = false;
-                if (!fluidState.isEmpty()) {
-                    var renderType = ItemBlockRenderTypes.getRenderLayer(fluidState);
-                    if (renderType != RenderType.translucent()) {
-                        renderFluid(level, pos, blockState, fluidState, buffers.getBuffer(renderType));
+            var pos = it.next();
+            var blockState = level.getBlockState(pos);
+            var fluidState = blockState.getFluidState();
+            if (!fluidState.isEmpty()) {
+                var sectionPos = SectionPos.of(pos);
+                FluidRenderer.Output fluidOutput = layer -> {
+                    if (layer.translucent() == translucent) {
+                        var baseBuffer = buffers.getBuffer(getBlockRenderType(layer));
+                        return new LiquidVertexConsumer(baseBuffer, sectionPos);
                     } else {
-                        translucentFluid = true;
+                        return NoopVertexConsumer.INSTANCE;
                     }
-                }
+                };
 
-                SceneBlockModel blockModel = null;
-                boolean translucentBlock = false;
-                if (blockState.getRenderShape() != RenderShape.INVISIBLE) {
-                    var model = blockRenderDispatcher.getBlockModel(blockState);
-                    blockModel = ClientServices.CLIENT.getBlockModel(level, pos, blockState, model);
-
-                    for (var renderType : blockModel.getRenderTypes()) {
-                        if (renderType != RenderType.translucent()) {
-                            renderBlock(pos, blockModel, renderType, poseStack, buffers.getBuffer(renderType));
-                        } else {
-                            translucentBlock = true;
-                        }
-                    }
-                }
-
-                if (translucentFluid || translucentBlock) {
-                    translucentBlocks.add(new DeferredBlock(pos.immutable(), blockState, translucentFluid,
-                            translucentBlock, blockModel));
-                }
-            });
-        } finally {
-            ModelBlockRenderer.clearCache();
-        }
-
-        return translucentBlocks;
-    }
-
-    private static void renderTranslucentBlocks(GuidebookLevel level, MultiBufferSource buffers,
-            List<DeferredBlock> translucentBlocks) {
-        var poseStack = new PoseStack();
-        var renderType = RenderType.translucent();
-
-        ModelBlockRenderer.enableCaching();
-        try {
-            for (var block : translucentBlocks) {
-                if (block.fluid()) {
-                    renderFluid(level, block.pos(), block.state(), block.state().getFluidState(),
-                            buffers.getBuffer(renderType));
-                }
-                if (block.block()) {
-                    renderBlock(block.pos(), block.blockModel(), renderType, poseStack,
-                            buffers.getBuffer(renderType));
-                }
+                ClientServices.CLIENT.renderFluid(fluidRenderer, fluidModelSet, level, pos, blockState, fluidState,
+                        fluidOutput);
             }
-        } finally {
-            ModelBlockRenderer.clearCache();
+
+            if (blockState.getRenderShape() == RenderShape.INVISIBLE) {
+                continue;
+            }
+
+            var model = modelManager.getBlockStateModelSet().get(blockState);
+            poseStack.pushPose();
+            poseStack.translate(pos.getX(), pos.getY(), pos.getZ());
+            blockRenderer.tesselateBlock(quadOutput, 0, 0, 0, level, pos, blockState, model, blockState.getSeed(pos));
+            poseStack.popPose();
         }
     }
 
-    private static void renderFluid(GuidebookLevel level, BlockPos pos, BlockState blockState,
-            FluidState fluidState, VertexConsumer consumer) {
-        var sectionPos = SectionPos.of(pos);
-        var liquidVertexConsumer = new LiquidVertexConsumer(consumer, sectionPos);
-        Minecraft.getInstance().getBlockRenderer().renderLiquid(pos, level, liquidVertexConsumer, blockState,
-                fluidState);
-
-        markFluidSpritesActive(fluidState);
-    }
-
-    private static void renderBlock(BlockPos pos, SceneBlockModel blockModel, RenderType renderType,
-            PoseStack poseStack, VertexConsumer consumer) {
-        poseStack.pushPose();
-        poseStack.translate(pos.getX(), pos.getY(), pos.getZ());
-        blockModel.render(renderType, poseStack, consumer);
-        poseStack.popPose();
-    }
-
-    /**
-     * A block whose translucent geometry is rendered in a later pass than its other geometry.
-     *
-     * @param fluid      Whether the block has a translucent fluid.
-     * @param block      Whether the block model has translucent geometry.
-     * @param blockModel Null if the block has no model.
-     */
-    private record DeferredBlock(BlockPos pos, BlockState state, boolean fluid, boolean block,
-            @Nullable SceneBlockModel blockModel) {
-    }
-
-    private void renderBlockEntities(GuidebookLevel level, MultiBufferSource buffers, float partialTick) {
-        var poseStack = new PoseStack();
-
-        level.getFilledBlocks().forEach(pos -> {
+    private void renderBlockEntities(GuidebookLevel level, FeatureRenderDispatcher dispatcher, float partialTick,
+            PoseStack poseStack) {
+        var it = level.getFilledBlocks().iterator();
+        while (it.hasNext()) {
+            var pos = it.next();
             var blockState = level.getBlockState(pos);
             if (blockState.hasBlockEntity()) {
                 var blockEntity = level.getBlockEntity(pos);
                 if (blockEntity != null) {
-                    this.handleBlockEntity(poseStack, blockEntity, buffers, partialTick);
+                    this.handleBlockEntity(poseStack, blockEntity, partialTick, dispatcher.getSubmitNodeStorage());
                 }
             }
-        });
-    }
-
-    private static void markFluidSpritesActive(FluidState fluidState) {
-        // For Sodium compatibility, ensure the sprites actually animate even if no block is on-screen
-        // that would cause them to, otherwise.
-        for (var sprite : ClientServices.CLIENT.getFluidSprites(fluidState)) {
-            SodiumCompat.markSpriteActive(sprite);
         }
+
+        dispatcher.renderAllFeatures();
     }
 
     private <E extends BlockEntity> void handleBlockEntity(PoseStack stack,
             E blockEntity,
-            MultiBufferSource buffers,
-            float partialTicks) {
+            float partialTicks,
+            SubmitNodeCollector nodeCollector) {
         var dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
         var renderer = dispatcher.getRenderer(blockEntity);
         if (renderer != null && renderer.shouldRender(blockEntity, blockEntity.getBlockPos().getCenter())) {
@@ -566,52 +291,58 @@ public class GuidebookLevelRenderer {
             stack.pushPose();
             stack.translate(pos.getX(), pos.getY(), pos.getZ());
 
-            int packedLight = LevelRenderer.getLightColor(blockEntity.getLevel(), blockEntity.getBlockPos());
-            renderer.render(blockEntity, partialTicks, stack, buffers, packedLight, OverlayTexture.NO_OVERLAY);
+            renderBlockEntity(stack, blockEntity, partialTicks, renderer, nodeCollector);
             stack.popPose();
         }
     }
 
-    private void renderEntities(GuidebookLevel level, MultiBufferSource.BufferSource buffers, float partialTick) {
-        var poseStack = new PoseStack();
-
-        for (var entity : level.getEntitiesForRendering()) {
-            handleEntity(level, poseStack, entity, buffers, partialTick);
-        }
+    private static <E extends BlockEntity, S extends BlockEntityRenderState> void renderBlockEntity(PoseStack stack,
+            E blockEntity,
+            float partialTicks,
+            BlockEntityRenderer<E, S> renderer,
+            SubmitNodeCollector nodeCollector) {
+        var state = renderer.createRenderState();
+        renderer.extractRenderState(blockEntity, state, partialTicks, Vec3.ZERO, null);
+        renderer.submit(state, stack, nodeCollector, new CameraRenderState());
     }
 
-    private <E extends Entity> void handleEntity(GuidebookLevel level,
+    private void renderEntities(GuidebookLevel level,
+            float partialTick,
             PoseStack poseStack,
-            E entity,
-            MultiBufferSource buffers,
-            float partialTicks) {
-        // Entity rendering does not work correctly if there's no level/player
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) {
-            return;
+            FeatureRenderDispatcher featureRenderDispatcher) {
+        for (var entity : level.getEntitiesForRendering()) {
+            handleEntity(poseStack, featureRenderDispatcher.getSubmitNodeStorage(), entity, partialTick);
         }
 
-        var dispatcher = minecraft.getEntityRenderDispatcher();
+        featureRenderDispatcher.renderAllFeatures();
+    }
+
+    private <E extends Entity> void handleEntity(PoseStack poseStack,
+            SubmitNodeCollector submitNodeCollector,
+            E entity,
+            float partialTicks) {
+        var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         var renderer = dispatcher.getRenderer(entity);
         if (renderer == null) {
             return;
         }
 
+        renderEntity(poseStack, submitNodeCollector, entity, partialTicks, renderer);
+    }
+
+    private static <E extends Entity, S extends EntityRenderState> void renderEntity(PoseStack poseStack,
+            SubmitNodeCollector submitNodeCollector,
+            E entity,
+            float partialTicks,
+            EntityRenderer<? super E, S> renderer) {
         var probePos = BlockPos.containing(entity.getLightProbePosition(partialTicks));
-        int packedLight = LevelRenderer.getLightColor(level, probePos);
-        var yaw = entity.getYRot();
 
         var pos = entity.position();
-        var offset = renderer.getRenderOffset(entity, partialTicks);
+        var state = renderer.createRenderState(entity, partialTicks);
+        var offset = renderer.getRenderOffset(state);
         poseStack.pushPose();
         poseStack.translate(pos.x + offset.x(), pos.y + offset.y(), pos.z + offset.z());
-        renderer.render(
-                entity,
-                yaw,
-                partialTicks,
-                poseStack,
-                buffers,
-                packedLight);
+        renderer.submit(state, poseStack, submitNodeCollector, new CameraRenderState());
         poseStack.popPose();
     }
 }

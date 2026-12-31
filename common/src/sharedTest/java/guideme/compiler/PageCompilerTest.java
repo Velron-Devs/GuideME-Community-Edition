@@ -2,16 +2,18 @@ package guideme.compiler;
 
 import guideme.Guide;
 import guideme.GuidePage;
+import guideme.MinecraftExtension;
 import guideme.extensions.ExtensionCollection;
-import guideme.internal.GuideME;
 import java.io.FileNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
+@ExtendWith(MinecraftExtension.class)
 class PageCompilerTest {
     private Path guidebookFolder;
 
@@ -28,8 +30,8 @@ class PageCompilerTest {
     private GuidePage compilePage(String id) throws Exception {
         var path = guidebookFolder.resolve(id + ".md");
         try (var in = Files.newInputStream(path)) {
-            var parsed = PageCompiler.parse("ae2", "en_us", GuideME.makeId(id), in);
-            var testPages = Guide.builder(ResourceLocation.fromNamespaceAndPath("ae2", "ae2guide"))
+            var parsed = PageCompiler.parse("ae2", "en_us", Identifier.fromNamespaceAndPath("ae2", id), in);
+            var testPages = Guide.builder(Identifier.fromNamespaceAndPath("ae2", "ae2guide"))
                     .developmentSources(guidebookFolder)
                     .watchDevelopmentSources(false)
                     .register(false)

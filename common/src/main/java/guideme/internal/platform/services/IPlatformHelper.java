@@ -7,7 +7,6 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.repository.PackRepository;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 
 public interface IPlatformHelper {
@@ -18,12 +17,12 @@ public interface IPlatformHelper {
      */
     Optional<String> getModDisplayName(String modId);
 
-    void sendToPlayer(ServerPlayer player, CustomPacketPayload payload);
+    Optional<String> getModVersion(String modId);
 
     /**
-     * Puts the item into the player's inventory, or drops it if there's no space.
+     * Does nothing if the player has no GuideME to receive it.
      */
-    void giveItem(ServerPlayer player, ItemStack stack);
+    void sendToPlayer(ServerPlayer player, CustomPacketPayload payload);
 
     Component getFluidDisplayName(Fluid fluid);
 

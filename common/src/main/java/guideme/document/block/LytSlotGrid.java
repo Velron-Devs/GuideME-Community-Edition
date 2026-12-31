@@ -5,8 +5,11 @@ import guideme.layout.LayoutContext;
 import guideme.render.GuiAssets;
 import guideme.render.RenderContext;
 import java.util.List;
-import net.minecraft.world.item.ItemStack;
+import java.util.Optional;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
+import org.jetbrains.annotations.Nullable;
 
 public class LytSlotGrid extends LytBox {
     private final int width;
@@ -20,49 +23,89 @@ public class LytSlotGrid extends LytBox {
         this.slots = new LytSlot[width * height];
     }
 
-    public static LytSlotGrid columnFromStack(List<ItemStack> items, boolean skipEmpty) {
-        return column(items.stream().map(Ingredient::of).toList(), skipEmpty);
+    public static LytSlotGrid columnFromStacks(List<ItemStackTemplate> items, boolean skipEmpty) {
+        return columnFromDisplays(items.stream().map(SlotDisplay.ItemStackSlotDisplay::new).toList(), skipEmpty);
     }
 
-    public static LytSlotGrid rowFromStacks(List<ItemStack> items, boolean skipEmpty) {
-        return row(items.stream().map(Ingredient::of).toList(), skipEmpty);
+    public static LytSlotGrid rowFromStacks(List<ItemStackTemplate> items, boolean skipEmpty) {
+        return rowFromDisplays(items.stream().map(SlotDisplay.ItemStackSlotDisplay::new).toList(), skipEmpty);
     }
 
-    public static LytSlotGrid column(List<Ingredient> ingredients, boolean skipEmpty) {
+    public static LytSlotGrid columnFromIngredients(List<@Nullable Ingredient> ingredients, boolean skipEmpty) {
         if (!skipEmpty) {
             var grid = new LytSlotGrid(1, ingredients.size());
             for (int i = 0; i < ingredients.size(); i++) {
-                grid.setIngredient(0, i, ingredients.get(i));
+                if (ingredients.get(i) != null) {
+                    grid.setIngredient(0, i, ingredients.get(i));
+                }
             }
             return grid;
         }
 
-        var nonEmptyIngredients = (int) ingredients.stream().filter(i -> !i.isEmpty()).count();
-        var grid = new LytSlotGrid(1, nonEmptyIngredients);
+        var nonEmptyIngredients = ingredients.stream().filter(i -> i != null && !i.isEmpty()).toList();
+        var grid = new LytSlotGrid(1, nonEmptyIngredients.size());
         var index = 0;
-        for (var ingredient : ingredients) {
-            if (!ingredient.isEmpty()) {
-                grid.setIngredient(0, index++, ingredient);
+        for (var ingredient : nonEmptyIngredients) {
+            grid.setIngredient(0, index++, ingredient);
+        }
+        return grid;
+    }
+
+    public static LytSlotGrid rowFromIngredients(List<@Nullable Ingredient> ingredients, boolean skipEmpty) {
+        if (!skipEmpty) {
+            var grid = new LytSlotGrid(ingredients.size(), 1);
+            for (int i = 0; i < ingredients.size(); i++) {
+                if (ingredients.get(i) != null) {
+                    grid.setIngredient(i, 0, ingredients.get(i));
+                }
+            }
+            return grid;
+        }
+
+        var nonEmptyIngredients = ingredients.stream().filter(i -> i != null && !i.isEmpty()).toList();
+        var grid = new LytSlotGrid(nonEmptyIngredients.size(), 1);
+        var index = 0;
+        for (var ingredient : nonEmptyIngredients) {
+            grid.setIngredient(index++, 0, ingredient);
+        }
+        return grid;
+    }
+
+    public static LytSlotGrid columnFromDisplays(List<? extends SlotDisplay> displays, boolean skipEmpty) {
+        if (!skipEmpty) {
+            var grid = new LytSlotGrid(1, displays.size());
+            for (int i = 0; i < displays.size(); i++) {
+                grid.setDisplay(0, i, displays.get(i));
+            }
+            return grid;
+        }
+
+        var nonEmptyDisplays = (int) displays.stream().filter(d -> !isEmpty(d)).count();
+        var grid = new LytSlotGrid(1, nonEmptyDisplays);
+        var index = 0;
+        for (var display : displays) {
+            if (!isEmpty(display)) {
+                grid.setDisplay(0, index++, display);
             }
         }
         return grid;
     }
 
-    public static LytSlotGrid row(List<Ingredient> ingredients, boolean skipEmpty) {
+    public static LytSlotGrid rowFromDisplays(List<? extends SlotDisplay> displays, boolean skipEmpty) {
         if (!skipEmpty) {
-            var grid = new LytSlotGrid(ingredients.size(), 1);
-            for (int i = 0; i < ingredients.size(); i++) {
-                grid.setIngredient(i, 0, ingredients.get(i));
+            var grid = new LytSlotGrid(displays.size(), 1);
+            for (int i = 0; i < displays.size(); i++) {
+                grid.setDisplay(i, 0, displays.get(i));
             }
             return grid;
         }
 
-        var nonEmptyIngredients = (int) ingredients.stream().filter(i -> !i.isEmpty()).count();
-        var grid = new LytSlotGrid(nonEmptyIngredients, 1);
+        var nonEmptyDisplays = (int) displays.stream().filter(d -> !isEmpty(d)).count();
+        var grid = new LytSlotGrid(nonEmptyDisplays, 1);
         var index = 0;
-        for (var ingredient : ingredients) {
-            if (!ingredient.isEmpty()) {
-                grid.setIngredient(index++, 0, ingredient);
+        for (var display : displays) {
+            if (!isEmpty(display)) {
+                grid.setDisplay(index++, 0, display);
             }
         }
         return grid;
@@ -98,11 +141,23 @@ public class LytSlotGrid extends LytBox {
         return new LytRect(x, y, LytSlot.OUTER_SIZE * width, LytSlot.OUTER_SIZE * height);
     }
 
-    public void setItem(int x, int y, ItemStack item) {
-        setIngredient(x, y, Ingredient.of(item));
+    public void setItem(int x, int y, ItemStackTemplate item) {
+        setDisplay(x, y, new SlotDisplay.ItemStackSlotDisplay(item));
     }
 
     public void setIngredient(int x, int y, Ingredient ingredient) {
+        setSlot(x, y, new LytSlot(ingredient));
+    }
+
+    public void setIngredient(int x, int y, Optional<Ingredient> ingredient) {
+        setSlot(x, y, new LytSlot(ingredient));
+    }
+
+    public void setDisplay(int x, int y, SlotDisplay display) {
+        setSlot(x, y, new LytSlot(display));
+    }
+
+    private void setSlot(int x, int y, LytSlot newSlot) {
         if (x < 0 || x >= width) {
             throw new IndexOutOfBoundsException("x: " + x);
         }
@@ -117,7 +172,7 @@ public class LytSlotGrid extends LytBox {
             slots[slotIndex] = null;
         }
 
-        slot = slots[slotIndex] = new LytSlot(ingredient);
+        slot = slots[slotIndex] = newSlot;
         append(slot);
     }
 
@@ -130,8 +185,8 @@ public class LytSlotGrid extends LytBox {
                     var index = getSlotIndex(x, y);
                     if (index >= slots.length || slots[index] == null) {
                         context.drawIcon(
-                                bounds.x() + LytSlot.OUTER_SIZE * x,
-                                bounds.y() + LytSlot.OUTER_SIZE * y,
+                                bounds.x() + guideme.document.block.LytSlot.OUTER_SIZE * x,
+                                bounds.y() + guideme.document.block.LytSlot.OUTER_SIZE * y,
                                 GuiAssets.SLOT_BACKGROUND);
                     }
                 }
@@ -143,5 +198,9 @@ public class LytSlotGrid extends LytBox {
 
     private int getSlotIndex(int col, int row) {
         return row * width + col;
+    }
+
+    private static boolean isEmpty(SlotDisplay d) {
+        return d.type() == net.minecraft.world.item.crafting.display.SlotDisplay.Empty.TYPE;
     }
 }

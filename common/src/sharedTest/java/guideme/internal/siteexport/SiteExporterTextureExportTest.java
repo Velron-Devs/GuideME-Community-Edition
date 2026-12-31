@@ -19,8 +19,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.metadata.animation.FrameSize;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceMetadata;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
@@ -38,8 +37,7 @@ import org.mockito.MockedStatic;
  */
 @ExtendWith(MinecraftExtension.class)
 class SiteExporterTextureExportTest {
-    private static final ResourceLocation BLOCK_ATLAS = ResourceLocation
-            .withDefaultNamespace("textures/atlas/blocks.png");
+    private static final Identifier BLOCK_ATLAS = Identifier.withDefaultNamespace("textures/atlas/blocks.png");
     private static final NamedPixelModifier GRAYSCALE = new TestModifier("grayscale", pixel -> {
         var gray = ((pixel & 0xFF) + ((pixel >> 8) & 0xFF) + ((pixel >> 16) & 0xFF)) / 3;
         return (pixel & 0xFF000000) | (gray << 16) | (gray << 8) | gray;
@@ -75,30 +73,27 @@ class SiteExporterTextureExportTest {
     static Stream<Arguments> exports() {
         return Stream.of(
                 export("exportTexture(id)",
-                        e -> e.exportTexture(ResourceLocation.withDefaultNamespace("textures/block/stone.png")),
+                        e -> e.exportTexture(Identifier.withDefaultNamespace("textures/block/stone.png")),
                         "/minecraft/textures/block/stone.{hash}.png"),
                 export("exportTexture(id without extension)",
-                        e -> e.exportTexture(ResourceLocation.withDefaultNamespace("textures/block/stone")),
+                        e -> e.exportTexture(Identifier.withDefaultNamespace("textures/block/stone")),
                         "/minecraft/textures/block/stone.{hash}.png"),
                 export("exportTexture(id, modifier)",
-                        e -> e.exportTexture(ResourceLocation.withDefaultNamespace("textures/block/stone.png"),
-                                GRAYSCALE),
+                        e -> e.exportTexture(Identifier.withDefaultNamespace("textures/block/stone.png"), GRAYSCALE),
                         "/minecraft/textures/block/stone_grayscale.{hash}.png"),
                 export("exportTexture(id without extension, modifier)",
-                        e -> e.exportTexture(ResourceLocation.withDefaultNamespace("textures/block/stone"), GRAYSCALE),
+                        e -> e.exportTexture(Identifier.withDefaultNamespace("textures/block/stone"), GRAYSCALE),
                         "/minecraft/textures/block/stone_grayscale.{hash}.png"),
                 export("exportSprite(sprite)",
-                        e -> e.exportSprite(
-                                createSprite(BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/stone"))),
+                        e -> e.exportSprite(createSprite(BLOCK_ATLAS, Identifier.withDefaultNamespace("block/stone"))),
                         "/minecraft/block/stone.{hash}.png"),
                 export("exportSprite(sprite, modifier)",
-                        e -> e.exportSprite(
-                                createSprite(BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/stone")),
+                        e -> e.exportSprite(createSprite(BLOCK_ATLAS, Identifier.withDefaultNamespace("block/stone")),
                                 GRAYSCALE),
                         "/minecraft/block/stone_grayscale.{hash}.png"),
                 export("exportModdedSprite(sprite, modifier)",
                         e -> e.exportSprite(
-                                createSprite(BLOCK_ATLAS, ResourceLocation.fromNamespaceAndPath("mod", "block/stone")),
+                                createSprite(BLOCK_ATLAS, Identifier.fromNamespaceAndPath("mod", "block/stone")),
                                 GRAYSCALE),
                         "/mod/block/stone_grayscale.{hash}.png"));
     }
@@ -117,9 +112,8 @@ class SiteExporterTextureExportTest {
     @Test
     void testExportingSpritesDoesNotAffectExportOfTheirAtlas() throws Exception {
         var stonePath = exporter
-                .exportSprite(createSprite(BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/stone")));
-        var dirtPath = exporter
-                .exportSprite(createSprite(BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/dirt")));
+                .exportSprite(createSprite(BLOCK_ATLAS, Identifier.withDefaultNamespace("block/stone")));
+        var dirtPath = exporter.exportSprite(createSprite(BLOCK_ATLAS, Identifier.withDefaultNamespace("block/dirt")));
 
         var atlasPath = exporter.exportTexture(BLOCK_ATLAS);
 
@@ -128,8 +122,7 @@ class SiteExporterTextureExportTest {
                 .isEqualTo("/minecraft/textures/atlas/blocks." + CacheBusting.create(content) + ".png")
                 .isNotIn(stonePath, dirtPath);
         // The sprites still resolve to their own exports after the atlas was exported
-        assertThat(
-                exporter.exportSprite(createSprite(BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/stone"))))
+        assertThat(exporter.exportSprite(createSprite(BLOCK_ATLAS, Identifier.withDefaultNamespace("block/stone"))))
                 .isEqualTo(stonePath);
     }
 
@@ -139,17 +132,16 @@ class SiteExporterTextureExportTest {
 
     private static NativeImage createTestImage(IntUnaryOperator pixelOp) {
         var image = new NativeImage(2, 2, false);
-        image.setPixelRGBA(0, 0, pixelOp.applyAsInt(0xFFFF0000));
-        image.setPixelRGBA(1, 0, pixelOp.applyAsInt(0xFF00FF00));
-        image.setPixelRGBA(0, 1, pixelOp.applyAsInt(0xFF0000FF));
-        image.setPixelRGBA(1, 1, pixelOp.applyAsInt(0x80FFFFFF));
+        image.setPixel(0, 0, pixelOp.applyAsInt(0xFFFF0000));
+        image.setPixel(1, 0, pixelOp.applyAsInt(0xFF00FF00));
+        image.setPixel(0, 1, pixelOp.applyAsInt(0xFF0000FF));
+        image.setPixel(1, 1, pixelOp.applyAsInt(0x80FFFFFF));
         return image;
     }
 
-    private static TextureAtlasSprite createSprite(ResourceLocation atlasId, ResourceLocation spriteId) {
-        var contents = new SpriteContents(spriteId, new FrameSize(2, 2), createTestImage(IntUnaryOperator.identity()),
-                ResourceMetadata.EMPTY);
-        return new TextureAtlasSprite(atlasId, contents, 2, 2, 0, 0) {
+    private static TextureAtlasSprite createSprite(Identifier atlasId, Identifier spriteId) {
+        var contents = new SpriteContents(spriteId, new FrameSize(2, 2), createTestImage(IntUnaryOperator.identity()));
+        return new TextureAtlasSprite(atlasId, contents, 2, 2, 0, 0, 0) {
         };
     }
 

@@ -1,6 +1,6 @@
 plugins {
     id 'multiloader-loader'
-    id 'net.fabricmc.fabric-loom-remap'
+    id 'net.fabricmc.fabric-loom'
     id 'com.gradleup.shadow'
     id 'guideme-jar'
 }
@@ -14,16 +14,13 @@ sourceSets {
 }
 
 dependencies {
+    // Unobfuscated since 26.1: no mappings, and mods are plain dependencies.
     minecraft "com.mojang:minecraft:${minecraft_version}"
-    mappings loom.layered {
-        officialMojangMappings()
-        parchment("org.parchmentmc.data:parchment-${parchment_minecraft_version}:${parchment_mappings_version}@zip")
-    }
-    modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 
     // The button that opens the settings.
-    modCompileOnly "maven.modrinth:modmenu:${modmenu_version}"
+    compileOnly "maven.modrinth:modmenu:${modmenu_version}"
 
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation platform("org.assertj:assertj-bom:${assertj_version}")
@@ -33,7 +30,7 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.awaitility:awaitility:4.3.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.12.0'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.21.0'
     testImplementation "net.fabricmc:fabric-loader-junit:${fabric_loader_version}"
 }
 
@@ -55,7 +52,7 @@ def serverRunDirectory = file("../run/${minecraft_version}/fabric/server")
 
 loom {
     // The Fabric twin of common/'s META-INF/accesstransformer.cfg.
-    accessWidenerPath = project(':common').file("src/main/resources/${mod_id}.accesswidener")
+    accessWidenerPath = file("src/main/resources/${mod_id}.accesswidener")
 
     mods {
         guideme {
@@ -130,17 +127,7 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs.addAll('-Xmaxerrs', '9999')
 }
 
-// The steps of guideme-jar.gradle work on the development jar; Loom turns the
-// last one's into the mod's jar.
-def devLibs = layout.buildDirectory.dir('devlibs')
-['jar', 'shadowJar'].each { name ->
-    tasks.named(name, Jar) { destinationDirectory = devLibs }
-}
-shrunkJar.set(devLibs.map { it.file("${base.archivesName.get()}-${version}-shrunk.jar") })
-tasks.named('remapJar') {
-    dependsOn shrinkJar
-    inputFile = shrunkJar
-}
+tasks.named('assemble') { dependsOn shrinkJar }
 
 // What other mods get from Maven: the finished jar alone, with nothing to
 // download besides it.
@@ -150,7 +137,7 @@ tasks.named('remapJar') {
         outgoing {
             artifacts.clear()
             variants.clear()
-            artifact(tasks.named('remapJar'))
+            artifact(shrunkJar) { builtBy shrinkJar }
         }
     }
 }
@@ -160,19 +147,16 @@ tasks.named('javadoc', Javadoc) {
     exclude '**/*Internal.*', '**/*Internal$*.*', '**/internal/**'
 }
 
-// No refmap: Fabric runs on intermediary names outside the dev environment,
-// and Loom 1.13+ rewrites the mixin targets (common/'s too, compiled here)
-// straight into the remapped classes instead.
+// No refmap and no remapping: Fabric runs on the same Mojang names the
+// mixins are written in.
 
 // The mcgradleconventions loader attribute (see multiloader-common.gradle)
-// on Loom's own configurations too: jar-in-jar (include), and the remap
-// configurations (modImplementation, modCompileOnly...), which resolve
-// dependencies of their own.
+// on Loom's own configurations too: jar-in-jar (include), and
+// modCompileClasspath, which resolves dependencies of its own.
 ['includeInternal', 'modCompileClasspath'].each { markLoader(it) }
-loom.remapConfigurations.configureEach { markLoader(it.name) }
 
 // ./gradlew :fabric:checkServerStart: starts a real server with the finished
-// jar, which has been through ProGuard and Loom since the unit tests saw its
+// jar, which has been through ProGuard since the unit tests saw its
 // classes. checkServerStartMinimum does it with the oldest Fabric Loader and
 // Fabric API that fabric.mod.json accepts. Not part of check, since they
 // download a server; the workflows run them.
@@ -191,7 +175,7 @@ def minimum = { String requirement -> requirement - '>=' }
         group = 'verification'
         description = "Starts a server with the finished jar, Fabric Loader ${loaderVersion} and Fabric API ${fabricApiVersion}."
         launcher.from(launcherJar)
-        mods.from(tasks.named('remapJar'), fabricApi)
+        mods.from(files(shrunkJar) { builtBy shrinkJar }, fabricApi)
         it.minecraftVersion = minecraft_version
         it.loaderVersion = loaderVersion
         javaLauncher = javaToolchains.launcherFor(java.toolchain)

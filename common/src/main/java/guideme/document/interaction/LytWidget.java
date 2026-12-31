@@ -9,9 +9,10 @@ import guideme.render.RenderContext;
 import guideme.ui.GuideUiHost;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 
 /**
  * Wraps an {@link AbstractWidget} for use within the guidebook layout tree.
@@ -37,10 +38,6 @@ public class LytWidget extends LytBlock implements InteractiveElement {
     }
 
     @Override
-    public void renderBatch(RenderContext context, MultiBufferSource buffers) {
-    }
-
-    @Override
     public void render(RenderContext context) {
         updateWidgetPosition();
 
@@ -61,16 +58,20 @@ public class LytWidget extends LytBlock implements InteractiveElement {
 
         // This is a bit of a hack, but since scissor checks break out of the scaled environment,
         // we pass the scaled gui graphics to the widget to fix calls to containsPointInScissor
-        GuiGraphics guiGraphics = context.guiGraphics();
+        GuiGraphicsExtractor guiGraphics = context.guiGraphics();
         if (minecraft.screen instanceof IndepentScaleScreen indepentScaleScreen) {
-            guiGraphics = new ScaledGuiGraphics(minecraft, context.guiGraphics().pose(),
-                    context.guiGraphics().bufferSource(), (float) indepentScaleScreen.getEffectiveScale());
+            guiGraphics = new ScaledGuiGraphics(minecraft, guiGraphics.pose(),
+                    guiGraphics.guiRenderState,
+                    guiGraphics.mouseX,
+                    guiGraphics.mouseY,
+                    (float) indepentScaleScreen.getEffectiveScale());
         }
-        widget.render(
+        widget.extractRenderState(
                 guiGraphics,
                 mouseDocPos != null ? mouseDocPos.x() : -100,
                 mouseDocPos != null ? mouseDocPos.y() : -100,
-                minecraft.getTimer().getRealtimeDeltaTicks());
+                // Using real-time here since the game may pause in the background
+                minecraft.getDeltaTracker().getRealtimeDeltaTicks());
     }
 
     private void updateWidgetPosition() {
@@ -84,13 +85,15 @@ public class LytWidget extends LytBlock implements InteractiveElement {
     }
 
     @Override
-    public boolean mouseClicked(GuideUiHost screen, int x, int y, int button) {
-        return widget.mouseClicked(x, y, button);
+    public boolean mouseClicked(GuideUiHost screen, int x, int y, MouseButtonInfo button, boolean doubleClick) {
+        var event = new MouseButtonEvent(x, y, button);
+        return widget.mouseClicked(event, false);
     }
 
     @Override
-    public boolean mouseReleased(GuideUiHost screen, int x, int y, int button) {
-        return widget.mouseReleased(x, y, button);
+    public boolean mouseReleased(GuideUiHost screen, int x, int y, MouseButtonInfo button) {
+        var event = new MouseButtonEvent(x, y, button);
+        return widget.mouseReleased(event);
     }
 
     @Override

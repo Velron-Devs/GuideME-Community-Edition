@@ -13,35 +13,50 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import net.minecraft.Util;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.particles.ExplosionParticleInfo;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.util.profiling.InactiveProfiler;
+import net.minecraft.util.Util;
+import net.minecraft.util.random.WeightedList;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.TickRateManager;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.clock.ClockManager;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.alchemy.PotionBrewing;
-import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeAccess;
+import net.minecraft.world.item.crafting.RecipePropertySet;
+import net.minecraft.world.item.crafting.SelectableRecipe;
+import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ColorResolver;
+import net.minecraft.world.level.ExplosionDamageCalculator;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.FuelValues;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkSource;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
@@ -52,13 +67,14 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.ticks.BlackholeTickAccess;
 import net.minecraft.world.ticks.LevelTickAccess;
 import org.jetbrains.annotations.Nullable;
 
-public class GuidebookLevel extends Level {
+public class GuidebookLevel extends LoaderGuidebookLevel implements BlockAndTintGetter {
 
     private static final ResourceKey<Level> LEVEL_ID = ResourceKey.create(Registries.DIMENSION,
             GuideME.makeId("guidebook"));
@@ -80,7 +96,10 @@ public class GuidebookLevel extends Level {
     private final ClientLevel.ClientLevelData clientLevelData;
     private final DeltaTracker.Timer tracker = new DeltaTracker.Timer(20.0F, 0L, def -> def);
     private float partialTick;
-    private int revision;
+    private final EnvironmentAttributeSystem environmentAttributes = EnvironmentAttributeSystem.builder().build();
+
+    // set time of day to noon (from TimeCommand noon)
+    private final ClockManager clockManager = _ -> 6000;
 
     public GuidebookLevel() {
         this(Platform.getClientRegistryAccess());
@@ -95,9 +114,8 @@ public class GuidebookLevel extends Level {
                 levelData,
                 LEVEL_ID,
                 registryAccess,
-                registryAccess.registryOrThrow(Registries.DIMENSION_TYPE)
-                        .getHolderOrThrow(BuiltinDimensionTypes.OVERWORLD),
-                () -> InactiveProfiler.INSTANCE,
+                registryAccess.lookupOrThrow(Registries.DIMENSION_TYPE)
+                        .getOrThrow(BuiltinDimensionTypes.OVERWORLD),
                 true /* client-side */,
                 false /* debug */,
                 0 /* seed */,
@@ -105,7 +123,7 @@ public class GuidebookLevel extends Level {
         );
         this.clientLevelData = levelData;
         this.registryAccess = registryAccess;
-        this.biome = registryAccess.registryOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.PLAINS);
+        this.biome = registryAccess.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
 
         var nibbles = new byte[DataLayer.SIZE];
         Arrays.fill(nibbles, (byte) 0xFF);
@@ -159,28 +177,15 @@ public class GuidebookLevel extends Level {
         filledBlocks.add(pos.asLong());
     }
 
-    void onBlockChanged() {
-        revision++;
-    }
-
-    /**
-     * @return A number that changes whenever a block in this level changes or lighting is set up for a new chunk.
-     *         Renderers can use it to detect when cached block geometry is out of date.
-     */
-    public int getRevision() {
-        return revision;
-    }
-
     /**
      * Ensures lighting is set to skylight level 15 in the entire chunk and adjacent chunks whenever a block is first
      * changed in that chunk.
      */
     public void prepareLighting(BlockPos pos) {
-        var minChunk = new ChunkPos(pos.offset(-1, -1, -1));
-        var maxChunk = new ChunkPos(pos.offset(1, 1, 1));
+        var minChunk = ChunkPos.containing(pos.offset(-1, -1, -1));
+        var maxChunk = ChunkPos.containing(pos.offset(1, 1, 1));
         ChunkPos.rangeClosed(minChunk, maxChunk).forEach(chunkPos -> {
-            if (litSections.add(chunkPos.toLong())) {
-                revision++;
+            if (litSections.add(chunkPos.pack())) {
                 var lightEngine = getLightEngine();
                 for (int i = 0; i < getSectionsCount(); ++i) {
                     int y = getSectionYFromSectionIndex(i);
@@ -197,16 +202,21 @@ public class GuidebookLevel extends Level {
         });
     }
 
+    @Override
+    public CardinalLighting cardinalLighting() {
+        return CardinalLighting.DEFAULT;
+    }
+
+    @Override
+    public int getBlockTint(BlockPos pos, ColorResolver color) {
+        return color.getColor(this.biome.value(), pos.getX(), pos.getZ());
+    }
+
     public record Bounds(BlockPos min, BlockPos max) {
     }
 
     private static ClientLevel.ClientLevelData createLevelData() {
-        var levelData = new ClientLevel.ClientLevelData(Difficulty.PEACEFUL, false /* hardcore */, false /* flat */);
-
-        // set time of day to noon (from TimeCommand noon)
-        levelData.setDayTime(6000);
-
-        return levelData;
+        return new ClientLevel.ClientLevelData(Difficulty.PEACEFUL, false /* hardcore */, false /* flat */);
     }
 
     public float getPartialTick() {
@@ -214,7 +224,7 @@ public class GuidebookLevel extends Level {
     }
 
     public void onRenderFrame() {
-        var ticksElapsed = tracker.advanceTime(Util.getMillis(), true);
+        var ticksElapsed = tracker.advanceGameTime(Util.getMillis());
         if (ticksElapsed > 0) {
             clientLevelData.setGameTime(clientLevelData.getGameTime() + ticksElapsed);
         }
@@ -286,13 +296,15 @@ public class GuidebookLevel extends Level {
     }
 
     @Override
-    public void playSeededSound(@Nullable Player player, double d, double e, double f, Holder<SoundEvent> holder,
-            SoundSource soundSource, float g, float h, long l) {
+    public void playSeededSound(@Nullable Entity p_394382_, double p_220364_, double p_220365_, double p_220366_,
+            Holder<SoundEvent> p_394088_, SoundSource p_220368_, float p_220369_, float p_220370_, long p_220371_) {
+
     }
 
     @Override
-    public void playSeededSound(@Nullable Player player, Entity entity, Holder<SoundEvent> holder,
-            SoundSource soundSource, float f, float g, long l) {
+    public void playSeededSound(@Nullable Entity p_394455_, Entity p_393481_, Holder<SoundEvent> p_263359_,
+            SoundSource p_263020_, float p_263055_, float p_262914_, long p_262991_) {
+
     }
 
     @Override
@@ -307,15 +319,6 @@ public class GuidebookLevel extends Level {
     }
 
     @Override
-    public void setMapData(MapId mapId, MapItemSavedData data) {
-    }
-
-    @Override
-    public MapId getFreeMapId() {
-        return new MapId(1);
-    }
-
-    @Override
     public void destroyBlockProgress(int breakerId, BlockPos pos, int progress) {
     }
 
@@ -325,8 +328,26 @@ public class GuidebookLevel extends Level {
     }
 
     @Override
-    public RecipeManager getRecipeManager() {
-        return Platform.getClientRecipeManager();
+    public RecipeAccess recipeAccess() {
+        if (Minecraft.getInstance().level != null) {
+            return Minecraft.getInstance().level.recipeAccess();
+        }
+        return new RecipeAccess() {
+            @Override
+            public RecipePropertySet propertySet(ResourceKey<RecipePropertySet> propertySet) {
+                return RecipePropertySet.EMPTY;
+            }
+
+            @Override
+            public SelectableRecipe.SingleInputSet<StonecutterRecipe> stonecutterRecipes() {
+                return SelectableRecipe.SingleInputSet.empty();
+            }
+        };
+    }
+
+    @Override
+    public FuelValues fuelValues() {
+        return Platform.fuelValues();
     }
 
     @Override
@@ -345,25 +366,11 @@ public class GuidebookLevel extends Level {
     }
 
     @Override
-    public void levelEvent(@Nullable Player player, int type, BlockPos pos, int data) {
+    public void levelEvent(@Nullable Entity player, int type, BlockPos pos, int data) {
     }
 
     @Override
     public void gameEvent(Holder<GameEvent> gameEvent, Vec3 vec3, GameEvent.Context context) {
-    }
-
-    @Override
-    public float getShade(Direction direction, boolean shade) {
-        if (!shade) {
-            return 1.0F;
-        } else {
-            return switch (direction) {
-                case DOWN -> 0.5F;
-                case NORTH, SOUTH -> 0.8F;
-                case WEST, EAST -> 0.6F;
-                default -> 1.0F;
-            };
-        }
     }
 
     @Override
@@ -382,30 +389,49 @@ public class GuidebookLevel extends Level {
     }
 
     @Override
+    public EnvironmentAttributeSystem environmentAttributes() {
+        return environmentAttributes;
+    }
+
+    @Override
     public PotionBrewing potionBrewing() {
         throw new UnsupportedOperationException();
     }
 
-    // Not @Override: NeoForge adds these four to Level, and plain Minecraft does not have them.
-    public void setDayTimeFraction(float v) {
-        throw new UnsupportedOperationException();
-    }
-
-    public float getDayTimeFraction() {
-        throw new UnsupportedOperationException();
-    }
-
-    public float getDayTimePerTick() {
-        throw new UnsupportedOperationException();
-    }
-
-    public void setDayTimePerTick(float v) {
-        throw new UnsupportedOperationException();
+    @Override
+    public ClockManager clockManager() {
+        return clockManager;
     }
 
     @Override
     public FeatureFlagSet enabledFeatures() {
         return FeatureFlags.DEFAULT_FLAGS;
+    }
+
+    @Override
+    public void explode(@Nullable Entity source, @Nullable DamageSource damageSource,
+            @Nullable ExplosionDamageCalculator damageCalculator, double x, double y, double z, float radius,
+            boolean fire, ExplosionInteraction explosionInteraction, ParticleOptions p_364907_,
+            ParticleOptions p_360946_, WeightedList<ExplosionParticleInfo> p_437262_, Holder<SoundEvent> p_363757_) {
+    }
+
+    @Override
+    public int getSeaLevel() {
+        return 0;
+    }
+
+    @Override
+    public void setRespawnData(LevelData.RespawnData p_451027_) {
+    }
+
+    @Override
+    public LevelData.RespawnData getRespawnData() {
+        return new LevelData.RespawnData(GlobalPos.of(dimension(), BlockPos.ZERO), 0, 0);
+    }
+
+    @Override
+    public WorldBorder getWorldBorder() {
+        return new WorldBorder(WorldBorder.Settings.DEFAULT);
     }
 
     private static class EntityCallbacks implements LevelCallback<Entity> {

@@ -3,13 +3,12 @@ package guideme.internal.command;
 import com.mojang.brigadier.CommandDispatcher;
 import guideme.Guides;
 import guideme.GuidesCommon;
-import guideme.internal.platform.Services;
 import java.util.Collection;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class GuideCommand {
@@ -19,7 +18,7 @@ public final class GuideCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         var rootCommand = Commands.literal("guideme");
         rootCommand
-                .requires(p -> p.hasPermission(2))
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("open")
                         .then(
                                 Commands.argument("targets", EntityArgument.players())
@@ -50,7 +49,7 @@ public final class GuideCommand {
                                         )));
 
         rootCommand
-                .requires(p -> p.hasPermission(2))
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("give")
                         .then(
                                 Commands.argument("targets", EntityArgument.players())
@@ -64,10 +63,10 @@ public final class GuideCommand {
     }
 
     private static int giveGuide(CommandSourceStack source, Collection<ServerPlayer> targets,
-            ResourceLocation guideId) {
+            Identifier guideId) {
         var guideItem = Guides.createGuideItem(guideId);
         for (var target : targets) {
-            Services.PLATFORM.giveItem(target, guideItem.copy());
+            target.getInventory().placeItemBackInInventory(guideItem.copy());
         }
 
         if (targets.size() == 1) {

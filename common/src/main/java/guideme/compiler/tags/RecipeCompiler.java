@@ -16,13 +16,16 @@ import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeInput;
-import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeMap;
 import net.minecraft.world.item.crafting.RecipeType;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -45,8 +48,8 @@ public class RecipeCompiler extends BlockTagCompiler {
     @Override
     protected void compile(PageCompiler compiler, LytBlockContainer parent, MdxJsxElementFields el) {
         // Find the recipe
-        var recipeManager = Platform.getClientRecipeManager();
-        if (recipeManager == null) {
+        var recipeMap = Platform.getRecipeMap();
+        if (recipeMap == null) {
             parent.appendError(compiler, "Cannot show recipe while not in-game", el);
             return;
         }
@@ -61,14 +64,18 @@ public class RecipeCompiler extends BlockTagCompiler {
 
             boolean anyAdded = false;
             var item = itemAndId.getRight();
-            for (var recipe : recipeManager.getRecipes()) {
+            for (var holder : recipeMap.values()) {
+                var recipe = holder.value();
                 if (Platform.recipeHasResult(recipe, item)) {
                     for (var mapping : getMappings(compiler)) {
-                        var block = mapping.tryCreate(recipe);
-                        if (block != null) {
-                            block.setSourceNode((MdAstNode) el);
-                            parent.append(block);
-                            anyAdded = true;
+                        var blocks = mapping.tryCreate(holder);
+                        if (blocks != null) {
+                            for (var it = blocks.iterator(); it.hasNext();) {
+                                var block = it.next();
+                                block.setSourceNode((MdAstNode) el);
+                                parent.append(block);
+                                anyAdded = true;
+                            }
                             break;
                         }
                     }
@@ -88,7 +95,7 @@ public class RecipeCompiler extends BlockTagCompiler {
             var item = itemAndId.getRight();
 
             for (var mapping : getMappings(compiler)) {
-                var block = mapping.tryCreate(recipeManager, item);
+                var block = mapping.createFirst(recipeMap, item);
                 if (block != null) {
                     block.setSourceNode((MdAstNode) el);
                     parent.append(block);
@@ -109,7 +116,7 @@ public class RecipeCompiler extends BlockTagCompiler {
                 return;
             }
 
-            var recipe = recipeManager.byKey(recipeId).orElse(null);
+            var recipe = recipeMap.byKey(ResourceKey.create(Registries.RECIPE, recipeId));
             if (recipe == null) {
                 if (fallbackText == null) {
                     parent.appendError(compiler, "Couldn't find recipe " + recipeId, el);
@@ -120,10 +127,13 @@ public class RecipeCompiler extends BlockTagCompiler {
             }
 
             for (var mapping : getMappings(compiler)) {
-                var block = mapping.tryCreate(recipe);
-                if (block != null) {
-                    block.setSourceNode((MdAstNode) el);
-                    parent.append(block);
+                var blocks = mapping.tryCreate(recipe);
+                if (blocks != null) {
+                    for (var it = blocks.iterator(); it.hasNext();) {
+                        var block = it.next();
+                        block.setSourceNode((MdAstNode) el);
+                        parent.append(block);
+                    }
                     return;
                 }
             }
@@ -143,38 +153,47 @@ public class RecipeCompiler extends BlockTagCompiler {
      */
     private record RecipeTypeMapping<T extends Recipe<C>, C extends RecipeInput>(
             RecipeType<T> recipeType,
-            Function<RecipeHolder<T>, LytBlock> factory) {
+            Function<RecipeHolder<T>, Stream<? extends LytBlock>> factory) {
         @Nullable
-        LytBlock tryCreate(RecipeManager recipeManager, Item resultItem) {
+        LytBlock createFirst(RecipeMap recipeMap, Item resultItem) {
+            var result = createAll(recipeMap, resultItem).iterator();
+            if (result.hasNext()) {
+                return result.next();
+            }
+            return null;
+        }
+
+        Stream<LytBlock> createAll(RecipeMap recipeMap, Item resultItem) {
+            var result = Stream.<LytBlock>empty();
+
             // We try to find non-special recipes first then fall back to special
             List<RecipeHolder<T>> fallbackCandidates = new ArrayList<>();
-            for (var recipe : recipeManager.byType(recipeType)) {
-                if (recipe.value().isSpecial()) {
-                    fallbackCandidates.add(recipe);
+            for (var holder : recipeMap.byType(recipeType)) {
+                if (holder.value().isSpecial()) {
+                    fallbackCandidates.add(holder);
                     continue;
                 }
 
-                if (Platform.recipeHasResult(recipe, resultItem)) {
-                    return factory.apply(recipe);
+                if (Platform.recipeHasResult(holder.value(), resultItem)) {
+                    result = Stream.concat(result, factory.apply(holder));
                 }
             }
 
-            for (var recipe : fallbackCandidates) {
-                if (Platform.recipeHasResult(recipe, resultItem)) {
-                    return factory.apply(recipe);
+            for (var holder : fallbackCandidates) {
+                if (Platform.recipeHasResult(holder.value(), resultItem)) {
+                    result = Stream.concat(result, factory.apply(holder));
                 }
             }
 
-            return null;
+            return result;
         }
 
         @SuppressWarnings("unchecked")
         @Nullable
-        LytBlock tryCreate(RecipeHolder<?> recipe) {
+        Stream<? extends LytBlock> tryCreate(RecipeHolder<?> recipe) {
             if (recipeType == recipe.value().getType()) {
                 return factory.apply((RecipeHolder<T>) recipe);
             }
-
             return null;
         }
     }
@@ -183,8 +202,8 @@ public class RecipeCompiler extends BlockTagCompiler {
         List<RecipeTypeMapping<?, ?>> result = new ArrayList<>();
         var mappings = new RecipeTypeMappingSupplier.RecipeTypeMappings() {
             @Override
-            public <T extends Recipe<C>, C extends RecipeInput> void add(RecipeType<T> recipeType,
-                    Function<RecipeHolder<T>, LytBlock> factory) {
+            public <T extends Recipe<C>, C extends RecipeInput> void addStreamFactory(RecipeType<T> recipeType,
+                    Function<RecipeHolder<T>, Stream<? extends LytBlock>> factory) {
                 result.add(new RecipeTypeMapping<>(recipeType, factory));
             }
         };
@@ -202,12 +221,12 @@ public class RecipeCompiler extends BlockTagCompiler {
             return sharedMappings;
         }
 
-        Set<ResourceLocation> recipeTypes = new HashSet<>();
+        Set<Identifier> recipeTypes = new HashSet<>();
         List<RecipeTypeMapping<?, ?>> result = new ArrayList<>();
         var mappings = new RecipeTypeMappingSupplier.RecipeTypeMappings() {
             @Override
-            public <T extends Recipe<C>, C extends RecipeInput> void add(RecipeType<T> recipeType,
-                    Function<RecipeHolder<T>, LytBlock> factory) {
+            public <T extends Recipe<C>, C extends RecipeInput> void addStreamFactory(RecipeType<T> recipeType,
+                    Function<RecipeHolder<T>, Stream<? extends LytBlock>> factory) {
                 Objects.requireNonNull(recipeType, "recipeType");
                 Objects.requireNonNull(factory, "factory");
 

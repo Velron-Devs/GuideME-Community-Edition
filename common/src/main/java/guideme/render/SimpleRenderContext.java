@@ -1,10 +1,6 @@
 package guideme.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import guideme.color.ColorValue;
 import guideme.color.LightDarkMode;
 import guideme.document.LytRect;
@@ -12,32 +8,33 @@ import guideme.internal.GuideMEClient;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.Vec2;
-import org.joml.Matrix4f;
+import org.joml.Matrix3x2f;
+import org.joml.Vector2f;
 
 public final class SimpleRenderContext implements RenderContext {
     private final List<LytRect> viewportStack = new ArrayList<>();
-    private final GuiGraphics guiGraphics;
+    private final GuiGraphicsExtractor guiGraphics;
     private final LightDarkMode lightDarkMode;
 
     public SimpleRenderContext(
             LytRect viewport,
-            GuiGraphics guiGraphics,
+            GuiGraphicsExtractor guiGraphics,
             LightDarkMode lightDarkMode) {
         this.viewportStack.add(viewport);
         this.guiGraphics = guiGraphics;
         this.lightDarkMode = lightDarkMode;
     }
 
-    public SimpleRenderContext(LytRect viewport, GuiGraphics guiGraphics) {
+    public SimpleRenderContext(LytRect viewport, GuiGraphicsExtractor guiGraphics) {
         this(viewport, guiGraphics, GuideMEClient.currentLightDarkMode());
     }
 
-    public SimpleRenderContext(GuiGraphics guiGraphics) {
+    public SimpleRenderContext(GuiGraphicsExtractor guiGraphics) {
         this(getDefaultViewport(), guiGraphics, GuideMEClient.currentLightDarkMode());
     }
 
@@ -53,76 +50,79 @@ public final class SimpleRenderContext implements RenderContext {
     }
 
     @Override
-    public void fillRect(LytRect rect, ColorValue topLeft, ColorValue topRight, ColorValue bottomRight,
+    public void fillRect(RenderPipeline pipeline, LytRect rect, ColorValue topLeft, ColorValue topRight,
+            ColorValue bottomRight,
             ColorValue bottomLeft) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        var matrix = poseStack().last().pose();
-        final int z = 0;
-        builder.addVertex(matrix, rect.right(), rect.y(), z).setColor(resolveColor(topRight));
-        builder.addVertex(matrix, rect.x(), rect.y(), z).setColor(resolveColor(topLeft));
-        builder.addVertex(matrix, rect.x(), rect.bottom(), z).setColor(resolveColor(bottomLeft));
-        builder.addVertex(matrix, rect.right(), rect.bottom(), z).setColor(resolveColor(bottomRight));
-        BufferUploader.drawWithShader(builder.buildOrThrow());
-        RenderSystem.disableBlend();
+
+        guiGraphics.guiRenderState.addGuiElement(new GradientColoredRectangleRenderState(
+                pipeline,
+                TextureSetup.noTexture(),
+                new Matrix3x2f(poseStack()),
+                rect.x(),
+                rect.y(),
+                rect.right(),
+                rect.bottom(),
+                resolveColor(topLeft),
+                resolveColor(topRight),
+                resolveColor(bottomRight),
+                resolveColor(bottomLeft),
+                guiGraphics().scissorStack.peek()));
     }
 
     @Override
-    public void fillTexturedRect(LytRect rect, AbstractTexture texture, ColorValue topLeft, ColorValue topRight,
+    public void fillTexturedRect(LytRect rect, Identifier textureId, ColorValue topLeft, ColorValue topRight,
             ColorValue bottomRight, ColorValue bottomLeft, float u0, float v0, float u1, float v1) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, texture.getId());
-        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        var matrix = poseStack().last().pose();
-        final int z = 0;
-        builder.addVertex(matrix, rect.right(), rect.y(), z).setUv(u1, v0).setColor(resolveColor(topRight));
-        builder.addVertex(matrix, rect.x(), rect.y(), z).setUv(u0, v0).setColor(resolveColor(topLeft));
-        builder.addVertex(matrix, rect.x(), rect.bottom(), z).setUv(u0, v1).setColor(resolveColor(bottomLeft));
-        builder.addVertex(matrix, rect.right(), rect.bottom(), z).setUv(u1, v1).setColor(resolveColor(bottomRight));
-        BufferUploader.drawWithShader(builder.buildOrThrow());
-        RenderSystem.disableBlend();
+
+        var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
+        guiGraphics.guiRenderState.addGuiElement(new GradientBlitRenderState(
+                RenderPipelines.GUI_TEXTURED,
+                TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler()),
+                new Matrix3x2f(poseStack()),
+                rect.x(),
+                rect.y(),
+                rect.right(),
+                rect.bottom(),
+                u0,
+                v0,
+                u1,
+                v1,
+                resolveColor(topLeft),
+                resolveColor(topRight),
+                resolveColor(bottomRight),
+                resolveColor(bottomLeft),
+                guiGraphics().scissorStack.peek()));
     }
 
     @Override
-    public void fillTriangle(Vec2 p1, Vec2 p2, Vec2 p3, ColorValue color) {
-        var resolvedColor = resolveColor(color);
-
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
-        var matrix = poseStack().last().pose();
-        final int z = 0;
-        builder.addVertex(matrix, p1.x, p1.y, z).setColor(resolvedColor);
-        builder.addVertex(matrix, p2.x, p2.y, z).setColor(resolvedColor);
-        builder.addVertex(matrix, p3.x, p3.y, z).setColor(resolvedColor);
-        BufferUploader.drawWithShader(builder.buildOrThrow());
-        RenderSystem.disableBlend();
+    public void fillTriangle(Vector2f p1, Vector2f p2, Vector2f p3, ColorValue color) {
+        guiGraphics.guiRenderState.addGuiElement(new FillTriangleRenderState(
+                RenderPipelines.GUI,
+                TextureSetup.noTexture(),
+                new Matrix3x2f(poseStack()),
+                p1,
+                p2,
+                p3,
+                resolveColor(color),
+                guiGraphics().scissorStack.peek()));
     }
 
     @Override
     public void renderItem(ItemStack stack, int x, int y, int z, float width, float height) {
-        var mc = Minecraft.getInstance();
-
         var pose = poseStack();
-        pose.pushPose();
-        pose.translate(x, y, z + 1);
+        pose.pushMatrix();
+        pose.translate(x, y);
         // Purposefully do NOT scale the normals!
         // this happens on non-uniform scales when calling the normal scale method
-        pose.last().pose().scale(width / 16, height / 16, Math.max(width / 16, height / 16));
-        guiGraphics().renderItem(stack, 0, 0);
-        guiGraphics().renderItemDecorations(mc.font, stack, 0, 0);
-        pose.popPose();
+        pose.scale(width / 16, height / 16);
+        guiGraphics().item(stack, 0, 0);
+        guiGraphics().itemDecorations(font(), stack, 0, 0);
+        pose.popMatrix();
     }
 
     @Override
     public void pushScissor(LytRect bounds) {
 
-        var rootBounds = bounds.transform(poseStack().last().pose());
+        var rootBounds = bounds.transform(poseStack());
 
         viewportStack.add(rootBounds);
         RenderContext.super.pushScissor(bounds);
@@ -140,14 +140,14 @@ public final class SimpleRenderContext implements RenderContext {
     @Override
     public LytRect viewport() {
         var viewport = viewportStack.getLast();
-        var pose = new Matrix4f(guiGraphics().pose().last().pose());
+        var pose = new Matrix3x2f(guiGraphics().pose());
         pose.invert();
         var vp = viewport.transform(pose);
         return vp;
     }
 
     @Override
-    public GuiGraphics guiGraphics() {
+    public GuiGraphicsExtractor guiGraphics() {
         return guiGraphics;
     }
 

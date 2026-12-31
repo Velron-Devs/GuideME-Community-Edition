@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent
 import net.minecraft.network.chat.Component;
 
 public class TextTooltip implements GuideTooltip {
+    private final List<Component> text;
     private final List<ClientTooltipComponent> lines;
 
     public TextTooltip(String text) {
@@ -16,6 +17,7 @@ public class TextTooltip implements GuideTooltip {
     }
 
     public TextTooltip(List<Component> lines) {
+        this.text = List.copyOf(lines);
         this.lines = lines.stream()
                 .<ClientTooltipComponent>map(line -> new ClientTextTooltip(line.getVisualOrderText()))
                 .toList();
@@ -35,6 +37,11 @@ public class TextTooltip implements GuideTooltip {
     @Override
     public List<ClientTooltipComponent> getLines() {
         return lines;
+    }
+
+    @Override
+    public List<ClientTooltipComponent> getLines(int maxWidth) {
+        return TooltipText.wrap(text, maxWidth);
     }
 
     @Override

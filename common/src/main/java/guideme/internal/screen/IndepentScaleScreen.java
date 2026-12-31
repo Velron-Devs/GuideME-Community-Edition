@@ -3,8 +3,9 @@ package guideme.internal.screen;
 import guideme.render.RenderContext;
 import guideme.render.SimpleRenderContext;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 public abstract class IndepentScaleScreen extends Screen {
@@ -30,67 +31,67 @@ public abstract class IndepentScaleScreen extends Screen {
     }
 
     @Override
-    public final void resize(Minecraft minecraft, int width, int height) {
+    public final void resize(int width, int height) {
         this.effectiveScale = calculateEffectiveScale();
-        super.resize(minecraft, toVirtual(width), toVirtual(height));
+        super.resize(toVirtual(width), toVirtual(height));
     }
 
     @Override
-    public final void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public final void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         var scaledGraphics = new ScaledGuiGraphics(
                 Minecraft.getInstance(),
                 guiGraphics.pose(),
-                guiGraphics.bufferSource(),
+                guiGraphics.guiRenderState,
+                mouseX,
+                mouseY,
                 (float) this.effectiveScale);
 
         var renderContext = new SimpleRenderContext(guiGraphics);
 
-        scaledGraphics.pose().pushPose();
+        scaledGraphics.pose().pushMatrix();
         // This scale has to be uniform, otherwise items rendered with it will have messed up normals (and broken
         // lighting)
-        scaledGraphics.pose().scale((float) effectiveScale, (float) effectiveScale, (float) effectiveScale);
-        scaledRender(scaledGraphics, renderContext, toVirtual(mouseX), toVirtual(mouseY), partialTick);
+        scaledGraphics.pose().scale((float) effectiveScale, (float) effectiveScale);
+        scaledExtractRenderState(scaledGraphics, renderContext, toVirtual(mouseX), toVirtual(mouseY), partialTick);
 
-        // Move this here to render the tooltip with scaling applied
-        if (this.deferredTooltipRendering != null) {
-            scaledGraphics.renderTooltip(this.font, this.deferredTooltipRendering.tooltip(),
-                    this.deferredTooltipRendering.positioner(), toVirtual(mouseX), toVirtual(mouseY));
-            this.deferredTooltipRendering = null;
-        }
+        scaledGraphics.extractDeferredElements(toVirtual(mouseX), toVirtual(mouseY), partialTick);
 
-        scaledGraphics.pose().popPose();
+        scaledGraphics.pose().popMatrix();
     }
 
-    protected void scaledRender(GuiGraphics guiGraphics, RenderContext context, int mouseX, int mouseY,
+    protected void scaledExtractRenderState(GuiGraphicsExtractor guiGraphics, RenderContext context, int mouseX,
+            int mouseY,
             float partialTick) {
-        super.render(guiGraphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
     }
 
     @Override
-    public final boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return scaledMouseClicked(toVirtual(mouseX), toVirtual(mouseY), button);
+    public final boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        event = toVirtual(event);
+        return scaledMouseClicked(event, doubleClick);
     }
 
-    protected boolean scaledMouseClicked(double mouseX, double mouseY, int button) {
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    @Override
-    public final boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return scaledMouseReleased(toVirtual(mouseX), toVirtual(mouseY), button);
-    }
-
-    protected boolean scaledMouseReleased(double mouseX, double mouseY, int button) {
-        return super.mouseReleased(mouseX, mouseY, button);
+    protected boolean scaledMouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public final boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        return scaledMouseDragged(toVirtual(mouseX), toVirtual(mouseY), button, dragX, dragY);
+    public final boolean mouseReleased(MouseButtonEvent event) {
+        event = toVirtual(event);
+        return scaledMouseReleased(event);
     }
 
-    protected boolean scaledMouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    protected boolean scaledMouseReleased(MouseButtonEvent event) {
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public final boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        return scaledMouseDragged(toVirtual(event), toVirtual(dragX), toVirtual(dragY));
+    }
+
+    protected boolean scaledMouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
@@ -112,6 +113,13 @@ public abstract class IndepentScaleScreen extends Screen {
 
     protected final int toVirtual(int value) {
         return (int) Math.round(value / effectiveScale);
+    }
+
+    protected final MouseButtonEvent toVirtual(MouseButtonEvent event) {
+        return new MouseButtonEvent(
+                toVirtual(event.x()),
+                toVirtual(event.y()),
+                event.buttonInfo());
     }
 
     protected final double toVirtual(double value) {

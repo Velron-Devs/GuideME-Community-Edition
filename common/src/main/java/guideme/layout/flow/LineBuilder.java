@@ -232,6 +232,7 @@ class LineBuilder implements Consumer<LytFlowContent> {
                 } else {
                     consumer.visitRun(lineBuffer, curLineWidth, true);
                     lineBuffer.setLength(0);
+                    curLineWidth = 0;
                     lastCharWasWhitespace = true;
                     remainingLineWidth = getAvailableHorizontalSpace();
                     continue;

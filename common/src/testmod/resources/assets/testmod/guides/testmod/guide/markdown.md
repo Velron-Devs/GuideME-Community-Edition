@@ -1,6 +1,6 @@
 ---
 navigation:
-    title: Markdown
+    title: Markdown Test
     description: Which Markdown extensions are supported by GuideME.
     icon: minecraft:stick
     icon_components:

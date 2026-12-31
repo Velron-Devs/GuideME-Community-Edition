@@ -12,15 +12,17 @@ import guideme.libs.mdast.mdx.model.MdxJsxElementFields;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
-import net.minecraft.ResourceLocationException;
+import net.minecraft.IdentifierException;
 import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.TagParser;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FastColor;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
@@ -50,6 +52,16 @@ public final class MdxAttrs {
     @Contract("_, _, _, _, !null -> !null")
     public static String getString(PageCompiler compiler, LytErrorSink errorSink, MdxJsxElementFields el,
             String attribute, String defaultValue) {
+        try {
+            return getString(el, attribute, defaultValue);
+        } catch (Exception e) {
+            errorSink.appendError(compiler, e.getMessage(), el);
+            return defaultValue;
+        }
+    }
+
+    @Contract("_, _, !null -> !null")
+    public static String getString(MdxJsxElementFields el, String attribute, String defaultValue) {
         var id = el.getAttribute(attribute);
         if (id == null) {
             return defaultValue;
@@ -58,8 +70,7 @@ public final class MdxAttrs {
         if (id.hasStringValue()) {
             return id.getStringValue();
         } else if (id.hasExpressionValue()) {
-            errorSink.appendError(compiler, "Expected string for '" + attribute + "' but got an expression.", el);
-            return defaultValue;
+            throw new AttributeException(attribute, "Expected string for '" + attribute + "' but got an expression.");
         } else {
             return defaultValue;
         }
@@ -74,7 +85,8 @@ public final class MdxAttrs {
         }
 
         try {
-            return new TagParser(new StringReader(nbtString)).readStruct();
+            var tagParser = TagParser.create(RegistryOps.create(NbtOps.INSTANCE, Platform.getClientRegistryAccess()));
+            return (CompoundTag) tagParser.parseFully(nbtString);
         } catch (CommandSyntaxException e) {
             errorSink.appendError(compiler, e.getMessage(), el);
             return defaultValue;
@@ -82,7 +94,7 @@ public final class MdxAttrs {
     }
 
     @Nullable
-    public static ResourceLocation getRequiredId(PageCompiler compiler, LytErrorSink errorSink, MdxJsxElementFields el,
+    public static Identifier getRequiredId(PageCompiler compiler, LytErrorSink errorSink, MdxJsxElementFields el,
             String attribute) {
         var id = getString(compiler, errorSink, el, attribute, null);
         if (id == null) {
@@ -94,14 +106,14 @@ public final class MdxAttrs {
 
         try {
             return compiler.resolveId(id);
-        } catch (ResourceLocationException e) {
+        } catch (IdentifierException e) {
             errorSink.appendError(compiler, "Malformed id " + id + ": " + e.getMessage(), el);
             return null;
         }
     }
 
     @Nullable
-    public static Pair<ResourceLocation, Block> getRequiredBlockAndId(PageCompiler compiler, LytErrorSink errorSink,
+    public static Pair<Identifier, Block> getRequiredBlockAndId(PageCompiler compiler, LytErrorSink errorSink,
             MdxJsxElementFields el, String attribute) {
         var itemId = getRequiredId(compiler, errorSink, el, attribute);
 
@@ -114,7 +126,7 @@ public final class MdxAttrs {
     }
 
     @Nullable
-    public static Pair<ResourceLocation, Item> getRequiredItemAndId(PageCompiler compiler, LytErrorSink errorSink,
+    public static Pair<Identifier, Item> getRequiredItemAndId(PageCompiler compiler, LytErrorSink errorSink,
             MdxJsxElementFields el, String attribute) {
         var itemId = getRequiredId(compiler, errorSink, el, attribute);
 
@@ -127,7 +139,16 @@ public final class MdxAttrs {
     }
 
     @Nullable
-    public static Pair<ResourceLocation, EntityType<?>> getRequiredEntityTypeAndId(PageCompiler compiler,
+    public static Pair<Identifier, Item> getItemAndId(PageCompiler compiler, LytErrorSink errorSink,
+            MdxJsxElementFields el, String attribute) {
+        var itemId = getRequiredId(compiler, errorSink, el, attribute);
+
+        var resultItem = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
+        return resultItem == null ? null : Pair.of(itemId, resultItem);
+    }
+
+    @Nullable
+    public static Pair<Identifier, EntityType<?>> getRequiredEntityTypeAndId(PageCompiler compiler,
             LytErrorSink errorSink,
             MdxJsxElementFields el,
             String attribute) {
@@ -159,26 +180,23 @@ public final class MdxAttrs {
     }
 
     @Nullable
-    public static Pair<ResourceLocation, ItemStack> getRequiredItemStackAndId(PageCompiler compiler,
+    public static Pair<Identifier, ItemStack> getRequiredItemStackAndId(PageCompiler compiler,
             LytErrorSink errorSink,
             MdxJsxElementFields el) {
         var itemAndId = getRequiredItemAndId(compiler, errorSink, el, "id");
         return itemAndId == null ? null : getItemStackAndId(compiler, errorSink, el, itemAndId);
     }
 
-    /**
-     * Same as {@link #getRequiredItemStackAndId}, but an item that does not exist is not reported as an error.
-     */
     @Nullable
-    public static Pair<ResourceLocation, ItemStack> getItemStackAndId(PageCompiler compiler, LytErrorSink errorSink,
+    public static Pair<Identifier, ItemStack> getItemStackAndId(PageCompiler compiler, LytErrorSink errorSink,
             MdxJsxElementFields el) {
-        var itemId = getRequiredId(compiler, errorSink, el, "id");
-        var item = itemId == null ? null : BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
-        return item == null ? null : getItemStackAndId(compiler, errorSink, el, Pair.of(itemId, item));
+        var itemAndId = getItemAndId(compiler, errorSink, el, "id");
+        return itemAndId == null ? null : getItemStackAndId(compiler, errorSink, el, itemAndId);
     }
 
-    private static Pair<ResourceLocation, ItemStack> getItemStackAndId(PageCompiler compiler, LytErrorSink errorSink,
-            MdxJsxElementFields el, Pair<ResourceLocation, Item> itemAndId) {
+    @Nullable
+    private static Pair<Identifier, ItemStack> getItemStackAndId(PageCompiler compiler, LytErrorSink errorSink,
+            MdxJsxElementFields el, Pair<Identifier, Item> itemAndId) {
         var stack = new ItemStack(itemAndId.getRight());
         var componentsString = MdxAttrs.getString(compiler, errorSink, el, "components", null);
         if (componentsString != null) {
@@ -205,6 +223,15 @@ public final class MdxAttrs {
 
     public static float getFloat(PageCompiler compiler, LytErrorSink errorSink, MdxJsxElementFields el, String name,
             float defaultValue) {
+        try {
+            return getFloat(el, name, defaultValue);
+        } catch (AttributeException e) {
+            errorSink.appendError(compiler, e.getMessage(), el);
+            return defaultValue;
+        }
+    }
+
+    public static float getFloat(MdxJsxElementFields el, String name, float defaultValue) {
         // Float attributes support expression syntax of bare style numbers too
         var attr = el.getAttribute(name);
         if (attr == null) {
@@ -223,8 +250,7 @@ public final class MdxAttrs {
         try {
             return Float.parseFloat(attrValue);
         } catch (NumberFormatException e) {
-            errorSink.appendError(compiler, "Malformed floating point value: '" + attrValue + "'", el);
-            return defaultValue;
+            throw new AttributeException(name, "Malformed floating point value: '" + attrValue + "'");
         }
     }
 
@@ -324,12 +350,21 @@ public final class MdxAttrs {
         }
     }
 
-    @SuppressWarnings("unchecked")
     @Nullable
     public static <T extends Enum<T> & StringRepresentable> T getEnum(PageCompiler compiler, LytErrorSink errorSink,
             MdxJsxElementFields el, String name, T defaultValue) {
+        try {
+            return getEnum(el, name, defaultValue);
+        } catch (AttributeException e) {
+            errorSink.appendError(compiler, e.getMessage(), el);
+            return defaultValue;
+        }
+    }
 
-        var stringValue = getString(compiler, errorSink, el, name, defaultValue.getSerializedName());
+    @SuppressWarnings("unchecked")
+    public static <T extends Enum<T> & StringRepresentable> T getEnum(MdxJsxElementFields el, String name,
+            T defaultValue) {
+        var stringValue = getString(el, name, defaultValue.getSerializedName());
 
         var clazz = (Class<T>) defaultValue.getClass();
         for (var constant : clazz.getEnumConstants()) {
@@ -338,8 +373,7 @@ public final class MdxAttrs {
             }
         }
 
-        errorSink.appendError(compiler, "Unrecognized option for attribute " + name + ": " + stringValue, el);
-        return null;
+        throw new AttributeException(name, "Unrecognized option for attribute " + name + ": " + stringValue);
     }
 
     public static BlockState applyBlockStateProperties(PageCompiler compiler, LytErrorSink errorSink,
@@ -419,7 +453,7 @@ public final class MdxAttrs {
                 g = Integer.valueOf(colorStr.substring(5, 7), 16);
                 b = Integer.valueOf(colorStr.substring(7, 9), 16);
             }
-            return new ConstantColor(FastColor.ARGB32.color(a, r, g, b));
+            return new ConstantColor(ARGB.color(a, r, g, b));
         }
 
         return defaultColor;
@@ -427,6 +461,15 @@ public final class MdxAttrs {
 
     public static boolean getBoolean(PageCompiler compiler, LytErrorSink errorSink, MdxJsxElementFields el, String name,
             boolean defaultValue) {
+        try {
+            return getBoolean(el, name, defaultValue);
+        } catch (AttributeException e) {
+            errorSink.appendError(compiler, e.getMessage(), el);
+            return defaultValue;
+        }
+    }
+
+    public static boolean getBoolean(MdxJsxElementFields el, String name, boolean defaultValue) {
         var attribute = el.getAttribute(name);
         if (attribute == null) {
             return defaultValue;
@@ -441,12 +484,12 @@ public final class MdxAttrs {
                 return false;
             }
         } else if (attribute.getStringValue() == null) {
-            // An attribute without a value: <Tag attr />
+            // This allows for standalone attributes ("<Tag attr />") to be recognized as true
+            // but differentiates them from <Tag attr={null} />
             return true;
         }
 
-        errorSink.appendError(compiler, name + " should be {true} or {false}", el);
-        return defaultValue;
+        throw new AttributeException(name, name + " should be {true} or {false}");
     }
 
     /**
@@ -493,5 +536,18 @@ public final class MdxAttrs {
         }
 
         return predicate;
+    }
+
+    private static class AttributeException extends RuntimeException {
+        private final String attribute;
+
+        public AttributeException(String attribute, String message) {
+            super(message);
+            this.attribute = attribute;
+        }
+
+        public String getAttribute() {
+            return attribute;
+        }
     }
 }

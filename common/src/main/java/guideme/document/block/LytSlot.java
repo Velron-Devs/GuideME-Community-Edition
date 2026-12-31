@@ -4,15 +4,19 @@ import guideme.document.LytRect;
 import guideme.document.interaction.GuideTooltip;
 import guideme.document.interaction.InteractiveElement;
 import guideme.document.interaction.ItemTooltip;
+import guideme.internal.util.Platform;
 import guideme.layout.LayoutContext;
 import guideme.render.GuiAssets;
 import guideme.render.GuiSprite;
 import guideme.render.RenderContext;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.core.Holder;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
 
 /**
  * Renders a standard Minecraft GUI slot.
@@ -29,17 +33,26 @@ public class LytSlot extends LytBlock implements InteractiveElement {
     private boolean largeSlot;
     private boolean visibleSlot = true;
 
-    private final ItemStack[] stacks;
+    private final List<ItemStack> stacks;
+
+    public LytSlot(SlotDisplay display) {
+        this.stacks = display.resolveForStacks(Platform.getSlotDisplayContext());
+    }
 
     public LytSlot(Ingredient ingredient) {
-        this.stacks = ingredient.getItems().clone();
-        for (int i = 0; i < this.stacks.length; i++) {
-            this.stacks[i] = this.stacks[i].copy();
+        this.stacks = ingredient.items().map(Holder::value).map(Item::getDefaultInstance).toList();
+    }
+
+    public LytSlot(Optional<Ingredient> ingredient) {
+        if (ingredient.isPresent()) {
+            this.stacks = ingredient.get().items().map(Holder::value).map(Item::getDefaultInstance).toList();
+        } else {
+            this.stacks = List.of();
         }
     }
 
     public LytSlot(ItemStack stack) {
-        this.stacks = new ItemStack[] { stack };
+        this.stacks = stack.isEmpty() ? List.of() : List.of(stack);
     }
 
     public boolean isLargeSlot() {
@@ -72,11 +85,6 @@ public class LytSlot extends LytBlock implements InteractiveElement {
     }
 
     @Override
-    public void renderBatch(RenderContext context, MultiBufferSource buffers) {
-
-    }
-
-    @Override
     public void render(RenderContext context) {
         var x = bounds.x();
         var y = bounds.y();
@@ -104,15 +112,16 @@ public class LytSlot extends LytBlock implements InteractiveElement {
         if (stack.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new ItemTooltip(stack));
+        // For slots that already show the item, we don't show it in the tooltip
+        return Optional.of(new ItemTooltip(stack, ItemStack.EMPTY));
     }
 
     private ItemStack getDisplayedStack() {
-        if (stacks.length == 0) {
+        if (stacks.isEmpty()) {
             return ItemStack.EMPTY;
         }
 
         var cycle = System.nanoTime() / TimeUnit.MILLISECONDS.toNanos(CYCLE_TIME);
-        return stacks[(int) (cycle % stacks.length)];
+        return stacks.get((int) (cycle % stacks.size()));
     }
 }

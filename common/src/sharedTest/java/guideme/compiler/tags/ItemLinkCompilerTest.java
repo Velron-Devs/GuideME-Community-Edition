@@ -4,7 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import guideme.MinecraftExtension;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -27,11 +28,20 @@ class ItemLinkCompilerTest {
         assertThat(page.document().getTextContent()).contains(expected);
     }
 
+    @Test
+    void testOptionalPageFromTheSameMod() {
+        var page = TestPages.compile("minecraft:test_page", "<ItemLink id='minecraft:stick' optional />\n",
+                new ItemLinkCompiler());
+
+        assertThat(page.document().getTextContent()).isEqualTo("Stick");
+    }
+
+    @Test
     void testOptionalPage() {
         var page = TestPages.compile("See <ItemLink id='guideme:guide' optional />\n", new ItemLinkCompiler());
 
         // Mods are not translated in the unit tests of every loader
-        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("guideme:guide"));
-        assertThat(page.document().getTextContent()).contains(item.getDescription().getString());
+        var item = BuiltInRegistries.ITEM.getValue(Identifier.parse("guideme:guide"));
+        assertThat(page.document().getTextContent()).contains(item.getName(item.getDefaultInstance()).getString());
     }
 }

@@ -1,6 +1,8 @@
 ---
 item_ids:
   - minecraft:carrot
+navigation:
+  title: Root
 ---
 
 # Start Page
@@ -21,10 +23,24 @@ You may ~~need~~ a <Color color="#ff0000">door</Color> <Color id="test_color">do
 
 <CommandLink command="/tp @s 0 90 0" title="Tooltip" close={true}>Teleport!</CommandLink>
 
+![](test.png)
+![](test.png)
+
+<BlockImage id="minecraft:stonecutter" />
+
 <ItemLink id="minecraft:stick" components="rarity=epic" />
+
+<ItemLink id="not_installed:doesnt_exist" fallback="Fallback for non-existent item" />
 
 <GameScene zoom={4} interactive={true}>
     <Entity id="minecraft:sheep" data="{Color: 2}" />
+    <Block id="minecraft:water" />
+    <Block id="minecraft:water" x="-1" />
+    <Block id="minecraft:water" x="1" />
+    <Block id="minecraft:grass_block" z="1" />
+    <Block id="minecraft:grass_block" x="1" z="1" />
+    <Block id="minecraft:pink_stained_glass" z="2" />
+    <Block id="minecraft:blue_stained_glass" x="1" z="2" />
 </GameScene>
 
 <GameScene zoom={4}>
@@ -35,6 +51,8 @@ You may ~~need~~ a <Color color="#ff0000">door</Color> <Color id="test_color">do
 
 <RecipeFor id="minecraft:oak_door" />
 <Recipe id="minecraft:iron_nugget_from_blasting" />
+<RecipeFor id="minecraft:netherite_pickaxe" />
+<Recipe id="minecraft:shaper_armor_trim_smithing_template_smithing_trim" />
 
 <GameScene zoom={2}>
   <ImportStructure src="test.nbt" />
@@ -69,6 +87,8 @@ You may ~~need~~ a <Color color="#ff0000">door</Color> <Color id="test_color">do
   <BlockImage id="minecraft:jungle_log" scale="4" />
   <BlockImage id="minecraft:mangrove_log" scale="4" />
 </Row>
+
+<ItemImage id="minecraft:recovery_compass" />
 
 ## Optional content
 

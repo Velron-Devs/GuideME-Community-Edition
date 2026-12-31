@@ -1,15 +1,26 @@
 
 package guideme.internal.util;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import guideme.internal.GuideMEClient;
 import guideme.internal.platform.Services;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.context.ContextMap;
+import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeMap;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
+import net.minecraft.world.item.crafting.display.SlotDisplayContext;
+import net.minecraft.world.level.block.entity.FuelValues;
 import net.minecraft.world.level.material.Fluid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,26 +39,68 @@ public class Platform {
         return Objects.requireNonNull(Platform.fallbackClientRegistryAccess);
     }
 
-    public static RecipeManager getClientRecipeManager() {
-        var minecraft = Minecraft.getInstance();
-        if (minecraft.level != null) {
-            return minecraft.level.getRecipeManager();
-        }
-
-        return fallbackClientRecipeManager;
-    }
-
     public static Component getFluidDisplayName(Fluid fluid) {
         return Services.PLATFORM.getFluidDisplayName(fluid);
     }
 
-    public static boolean recipeHasResult(RecipeHolder<?> recipe, Item item) {
-        ItemStack resultItem = recipe.value().getResultItem(getClientRegistryAccess());
-        if (resultItem == null) {
-            LOG.error("Recipe {} has a null result item. It should be an empty item stack!", recipe.id());
-            return false;
+    public static byte[] exportAsPng(NativeImage nativeImage) throws IOException {
+        Path tempFile = null;
+        try {
+            tempFile = Files.createTempFile("siteexport", ".png");
+            nativeImage.writeToFile(tempFile);
+            return Files.readAllBytes(tempFile);
+        } finally {
+            if (tempFile != null) {
+                try {
+                    Files.deleteIfExists(tempFile);
+                } catch (IOException e) {
+                    LOG.error("Failed to delete temporary file {}", tempFile, e);
+                }
+            }
+        }
+    }
+
+    public static ContextMap getSlotDisplayContext() {
+        var level = Minecraft.getInstance().level;
+        if (level != null) {
+            return SlotDisplayContext.fromLevel(level);
+        } else {
+            return new ContextMap.Builder()
+                    .withParameter(SlotDisplayContext.FUEL_VALUES, fuelValues())
+                    .withParameter(SlotDisplayContext.REGISTRIES, getClientRegistryAccess())
+                    .create(SlotDisplayContext.CONTEXT);
+        }
+    }
+
+    public static FuelValues fuelValues() {
+        var level = Minecraft.getInstance().level;
+        if (level != null) {
+            return level.fuelValues();
         }
 
-        return resultItem.is(item);
+        return FuelValues.vanillaBurnTimes(getClientRegistryAccess(), FeatureFlags.VANILLA_SET);
+    }
+
+    public static RecipeMap getRecipeMap() {
+        if (!isRecipeTypeAvailable(RecipeType.CRAFTING) && fallbackClientRecipeManager != null) {
+            return fallbackClientRecipeManager.recipes;
+        }
+        return GuideMEClient.instance().getRecipeMap();
+    }
+
+    public static boolean isRecipeTypeAvailable(RecipeType<?> recipeType) {
+        return GuideMEClient.instance().isRecipeTypeAvailable(recipeType);
+    }
+
+    public static boolean recipeHasResult(Recipe<?> recipe, Item item) {
+        for (var recipeDisplay : recipe.display()) {
+            boolean hasResult = recipeDisplay.result()
+                    .resolve(Platform.getSlotDisplayContext(), SlotDisplay.ItemStackContentsFactory.INSTANCE)
+                    .anyMatch(is -> is.is(item));
+            if (hasResult) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -1,0 +1,18 @@
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxFlowElement: Missing recipe: missingrecipe
+[22:34:15] [ForkJoinPool.commonPool-worker-5/WARN]: Compilation error at mdxJsxTextElement: Missing item not_installed:item
+[22:34:15] [ForkJoinPool.commonPool-worker-5/WARN]: Compilation error at mdxJsxTextElement: Missing item testmod:not_registered
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxTextElement: Unhandled custom element: PlayerName
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxTextElement: Unhandled custom element: KeyBind
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxTextElement: Unhandled custom element: KeyBind
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxTextElement: Unhandled custom element: Color
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxTextElement: Unhandled custom element: Color
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxTextElement: Unhandled custom element: CommandLink
+[22:34:15] [ForkJoinPool.commonPool-worker-5/WARN]: Compilation error at mdxJsxFlowElement: Child node type paragraph is unsupported here
+[22:34:15] [ForkJoinPool.commonPool-worker-5/WARN]: Compilation error at mdxJsxFlowElement: Can't handle recipe type minecraft:campfire_cooking
+[22:34:15] [ForkJoinPool.commonPool-worker-5/WARN]: Compilation error at mdxJsxFlowElement: Can't handle recipe type minecraft:smoking
+[22:34:15] [ForkJoinPool.commonPool-worker-5/WARN]: Compilation error at mdxJsxFlowElement: Can't handle recipe type minecraft:stonecutting
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxFlowElement: Missing item not_installed:doesnt_exist
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxFlowElement: Unsupported child tag Entity
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxFlowElement: Unsupported child tag RemoveBlocks
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxFlowElement: Missing recipe: minecraft:shaper_armor_trim_smithing_template_smithing_trim
+[22:34:15] [ForkJoinPool.commonPool-worker-1/WARN]: Compilation error at mdxJsxFlowElement: Unsupported child tag BlockAnnotationTemplate

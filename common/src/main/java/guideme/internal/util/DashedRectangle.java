@@ -1,15 +1,16 @@
 package guideme.internal.util;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import guideme.document.LytRect;
-import net.minecraft.client.renderer.GameRenderer;
+import guideme.render.RenderContext;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3x2f;
 
 /**
  * Rendering helper for rendering a rectangle with a dashed outline.
@@ -18,65 +19,95 @@ public final class DashedRectangle {
     private DashedRectangle() {
     }
 
-    public static void render(PoseStack stack, LytRect bounds, DashPattern pattern, float z) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        Tesselator tesselator = Tesselator.getInstance();
-        BufferBuilder builder = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-        var t = 0f;
-        if (pattern.animationCycleMs() > 0) {
-            t = (System.currentTimeMillis() % (int) pattern.animationCycleMs()) / pattern.animationCycleMs();
-        }
-
-        buildHorizontalDashedLine(builder, stack, t, bounds.x(), bounds.right(), bounds.y(), z, pattern, false);
-        buildHorizontalDashedLine(builder, stack, t, bounds.x(), bounds.right(), bounds.bottom() - pattern.width(), z,
-                pattern, true);
-
-        buildVerticalDashedLine(builder, stack, t, bounds.x(), bounds.y(), bounds.bottom(), z, pattern, true);
-        buildVerticalDashedLine(builder, stack, t, bounds.right() - pattern.width(), bounds.y(), bounds.bottom(), z,
-                pattern, false);
-
-        BufferUploader.drawWithShader(builder.buildOrThrow());
-        RenderSystem.disableBlend();
+    public static void render(RenderContext context, LytRect bounds, DashPattern pattern) {
+        context.guiGraphics().guiRenderState.addGuiElement(new RenderState(
+                new Matrix3x2f(context.poseStack()),
+                bounds,
+                pattern,
+                context.guiGraphics().scissorStack.peek()));
     }
 
-    private static void buildHorizontalDashedLine(BufferBuilder builder, PoseStack stack,
-            float t, float x1, float x2, float y, float z,
-            DashPattern pattern, boolean reverse) {
+    private static void buildHorizontalDashedLine(VertexConsumer builder, Matrix3x2f pose,
+            float t, float x1, float x2, float y, DashPattern pattern, boolean reverse) {
         if (!reverse) {
             t = 1 - t;
         }
         var phase = t * pattern.length();
 
-        var pose = stack.last().pose();
         var color = pattern.color();
 
         for (float x = x1 - phase; x < x2; x += pattern.length()) {
-            builder.addVertex(pose, Mth.clamp(x + pattern.onLength(), x1, x2), y, z).setColor(color);
-            builder.addVertex(pose, Mth.clamp(x, x1, x2), y, z).setColor(color);
-            builder.addVertex(pose, Mth.clamp(x, x1, x2), y + pattern.width(), z).setColor(color);
-            builder.addVertex(pose, Mth.clamp(x + pattern.onLength(), x1, x2), y + pattern.width(), z).setColor(color);
+            builder.addVertexWith2DPose(pose, Mth.clamp(x + pattern.onLength(), x1, x2), y).setColor(color);
+            builder.addVertexWith2DPose(pose, Mth.clamp(x, x1, x2), y).setColor(color);
+            builder.addVertexWith2DPose(pose, Mth.clamp(x, x1, x2), y + pattern.width()).setColor(color);
+            builder.addVertexWith2DPose(pose, Mth.clamp(x + pattern.onLength(), x1, x2), y + pattern.width())
+                    .setColor(color);
         }
     }
 
-    private static void buildVerticalDashedLine(BufferBuilder builder, PoseStack stack,
-            float t, float x, float y1, float y2, float z,
+    private static void buildVerticalDashedLine(VertexConsumer builder, Matrix3x2f pose,
+            float t, float x, float y1, float y2,
             DashPattern pattern, boolean reverse) {
         if (!reverse) {
             t = 1 - t;
         }
         var phase = t * pattern.length();
 
-        var pose = stack.last().pose();
         var color = pattern.color();
 
         for (float y = y1 - phase; y < y2; y += pattern.length()) {
-            builder.addVertex(pose, x + pattern.width(), Mth.clamp(y, y1, y2), z).setColor(color);
-            builder.addVertex(pose, x, Mth.clamp(y, y1, y2), z).setColor(color);
-            builder.addVertex(pose, x, Mth.clamp(y + pattern.onLength(), y1, y2), z).setColor(color);
-            builder.addVertex(pose, x + pattern.width(), Mth.clamp(y + pattern.onLength(), y1, y2), z).setColor(color);
+            builder.addVertexWith2DPose(pose, x + pattern.width(), Mth.clamp(y, y1, y2)).setColor(color);
+            builder.addVertexWith2DPose(pose, x, Mth.clamp(y, y1, y2)).setColor(color);
+            builder.addVertexWith2DPose(pose, x, Mth.clamp(y + pattern.onLength(), y1, y2)).setColor(color);
+            builder.addVertexWith2DPose(pose, x + pattern.width(), Mth.clamp(y + pattern.onLength(), y1, y2))
+                    .setColor(color);
+        }
+    }
+
+    public record RenderState(
+            Matrix3x2f pose,
+            LytRect documentBounds,
+            DashPattern pattern,
+            @Nullable ScreenRectangle scissorArea,
+            @Nullable ScreenRectangle bounds) implements GuiElementRenderState {
+        public RenderState(Matrix3x2f pose, LytRect documentBounds, DashPattern pattern,
+                @Nullable ScreenRectangle scissorArea) {
+            this(pose, documentBounds, pattern, scissorArea, getBounds(documentBounds, pose, scissorArea));
+        }
+
+        public void buildVertices(VertexConsumer vertices) {
+            var t = 0f;
+            if (pattern.animationCycleMs() > 0) {
+                t = (System.currentTimeMillis() % (int) pattern.animationCycleMs()) / pattern.animationCycleMs();
+            }
+
+            buildHorizontalDashedLine(vertices, pose, t, documentBounds.x(), documentBounds.right(), documentBounds.y(),
+                    pattern, false);
+            buildHorizontalDashedLine(vertices, pose, t, documentBounds.x(), documentBounds.right(),
+                    documentBounds.bottom() - pattern.width(),
+                    pattern, true);
+
+            buildVerticalDashedLine(vertices, pose, t, documentBounds.x(), documentBounds.y(), documentBounds.bottom(),
+                    pattern, true);
+            buildVerticalDashedLine(vertices, pose, t, documentBounds.right() - pattern.width(), documentBounds.y(),
+                    documentBounds.bottom(),
+                    pattern, false);
+
+        }
+
+        public RenderPipeline pipeline() {
+            return RenderPipelines.GUI_INVERT;
+        }
+
+        public TextureSetup textureSetup() {
+            return TextureSetup.noTexture();
+        }
+
+        @Nullable
+        private static ScreenRectangle getBounds(
+                LytRect bounds, Matrix3x2f pose, @Nullable ScreenRectangle scissorArea) {
+            var screenrectangle = bounds.toScreenRectangle().transformMaxBounds(pose);
+            return scissorArea != null ? scissorArea.intersection(screenrectangle) : screenrectangle;
         }
     }
 

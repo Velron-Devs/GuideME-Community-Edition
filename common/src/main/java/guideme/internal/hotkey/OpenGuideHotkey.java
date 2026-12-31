@@ -16,8 +16,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -29,11 +29,11 @@ import org.jetbrains.annotations.Nullable;
 public final class OpenGuideHotkey {
     private static final KeyMapping OPEN_GUIDE_MAPPING = ClientServices.CLIENT.createGuiKeyMapping(
             "key.guideme.guide", InputConstants.KEY_G,
-            "key.guideme.category");
+            GuideMEClient.KEYBIND_CATEGORY);
 
     private static final int TICKS_TO_OPEN = 10;
 
-    private static final HeldItemTracker<ResourceLocation> TRACKER = new HeldItemTracker<>(TICKS_TO_OPEN,
+    private static final HeldItemTracker<Identifier> TRACKER = new HeldItemTracker<>(TICKS_TO_OPEN,
             itemId -> findPage(itemId) != null);
 
     private OpenGuideHotkey() {
@@ -87,9 +87,9 @@ public final class OpenGuideHotkey {
             return;
         }
 
-        var itemId = itemStack.getItemHolder()
+        var itemId = itemStack.typeHolder()
                 .unwrapKey()
-                .map(ResourceKey::location)
+                .map(ResourceKey::identifier)
                 .orElse(null);
         if (itemId == null) {
             return;
@@ -113,7 +113,7 @@ public final class OpenGuideHotkey {
         }
 
         var component = makeProgressBar(
-                TRACKER.getProgress(itemId, minecraft.getTimer().getRealtimeDeltaTicks()));
+                TRACKER.getProgress(itemId, minecraft.getDeltaTracker().getRealtimeDeltaTicks()));
         // It may happen that we're the only line
         if (lines.isEmpty()) {
             lines.add(component);
@@ -148,7 +148,7 @@ public final class OpenGuideHotkey {
     }
 
     @Nullable
-    private static FoundPage findPage(ResourceLocation itemId) {
+    private static FoundPage findPage(Identifier itemId) {
         for (var guide : GuideRegistry.getAll()) {
             if (guide.isAvailableToOpenHotkey()) {
                 var page = guide.getIndex(ItemIndex.class).get(itemId);
@@ -165,7 +165,7 @@ public final class OpenGuideHotkey {
      */
     private static boolean isKeyHeld() {
         int keyCode = getHotkey().key.getValue();
-        var window = Minecraft.getInstance().getWindow().getWindow();
+        var window = Minecraft.getInstance().getWindow();
 
         return InputConstants.isKeyDown(window, keyCode);
     }

@@ -1,8 +1,6 @@
 package guideme.internal.screen;
 
-import com.mojang.blaze3d.platform.GlConst;
 import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.systems.RenderSystem;
 import guideme.color.ColorValue;
 import guideme.color.ConstantColor;
 import guideme.document.DefaultStyles;
@@ -27,16 +25,22 @@ import guideme.ui.UiPoint;
 import java.util.Optional;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL20;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public abstract class DocumentScreen extends IndepentScaleScreen implements GuideUiHost {
     private static final Logger LOG = LoggerFactory.getLogger(DocumentScreen.class);
+
+    // Space kept free between tooltips and the edge of the screen, which also fits their frame
+    private static final int TOOLTIP_MARGIN = 4;
 
     private static final DashPattern DEBUG_NODE_OUTLINE = new DashPattern(1f, 4, 3, 0xFFFFFFFF, 500);
     private static final DashPattern DEBUG_CONTENT_OUTLINE = new DashPattern(0.5f, 2, 1, 0x7FFFFFFF, 500);
@@ -111,11 +115,13 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
             effectiveScale = reducedEffectiveScale;
         }
 
-        return (float) (effectiveScale / currentScale);
+        return (float) effectiveScale / currentScale;
     }
 
     protected final void ensureDocumentLayout() {
-        if (!documentLayoutInvalid) {
+        var document = getDocument();
+
+        if (document == null || !documentLayoutInvalid && getDocument().hasLayout()) {
             return;
         }
 
@@ -125,11 +131,8 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
         var context = new LayoutContext(new MinecraftFontMetrics());
 
         // Build layout if needed
-        var document = getDocument();
-        if (document != null) {
-            document.updateLayout(context, docViewport.width());
-            scrollbar.setContentHeight(document.getContentHeight());
-        }
+        document.updateLayout(context, docViewport.width());
+        scrollbar.setContentHeight(document.getContentHeight());
     }
 
     protected final void updateDocumentLayout() {
@@ -192,21 +195,13 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
         var documentViewport = getDocumentViewport();
         var poseStack = context.poseStack();
 
-        // guiGraphics.enableScissor(documentRect.x(), documentRect.y(), documentRect.right(), documentRect.bottom());
         context.pushScissor(documentRect);
-        poseStack.pushPose();
-        poseStack.translate(documentRect.x() - documentViewport.x(), documentRect.y() - documentViewport.y(), 0);
+        poseStack.pushMatrix();
+        poseStack.translate(documentRect.x() - documentViewport.x(), documentRect.y() - documentViewport.y());
 
-        // Render all text content in one large batch to improve performance
-        var buffers = context.beginBatch();
-        document.renderBatch(context, buffers);
-        context.endBatch(buffers);
+        context.guiGraphics().nextStratum();
 
         document.render(context);
-
-        // Clear depth after rendering the document since some elements in it may render with ludicrous z-values
-        // Examples: scaled up item images have to scale their depth as well due to non-uniform scaling issues
-        RenderSystem.clear(GlConst.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
 
         context.popScissor();
 
@@ -214,7 +209,7 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
             renderHoverOutline(document, context);
         }
 
-        poseStack.popPose();
+        poseStack.popMatrix();
 
     }
 
@@ -225,52 +220,49 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
             return;
         }
 
-        context.poseStack().pushPose();
-        context.poseStack().translate(0, 0, 1000);
-
-        GL20.glLogicOp(GL20.GL_XOR);
-        GL20.glEnable(GL20.GL_COLOR_LOGIC_OP);
+        context.poseStack().pushMatrix();
 
         // Fill a rectangle highlighting margins
         if (hoveredElement.node() instanceof LytBlock block) {
             var bounds = block.getBounds();
             if (block.getMarginTop() > 0) {
                 context.fillRect(
+                        RenderPipelines.GUI_INVERT,
                         bounds.withHeight(block.getMarginTop()).move(0, -block.getMarginTop()),
                         DEBUG_HOVER_OUTLINE_COLOR);
             }
             if (block.getMarginBottom() > 0) {
                 context.fillRect(
+                        RenderPipelines.GUI_INVERT,
                         bounds.withHeight(block.getMarginBottom()).move(0, bounds.height()),
                         DEBUG_HOVER_OUTLINE_COLOR);
             }
             if (block.getMarginLeft() > 0) {
                 context.fillRect(
+                        RenderPipelines.GUI_INVERT,
                         bounds.withWidth(block.getMarginLeft()).move(-block.getMarginLeft(), 0),
                         DEBUG_HOVER_OUTLINE_COLOR);
             }
             if (block.getMarginRight() > 0) {
                 context.fillRect(
+                        RenderPipelines.GUI_INVERT,
                         bounds.withWidth(block.getMarginRight()).move(bounds.width(), 0),
                         DEBUG_HOVER_OUTLINE_COLOR);
             }
         }
 
         // Fill the content rectangle
-        DashedRectangle.render(context.poseStack(), hoveredElement.node().getBounds(), DEBUG_NODE_OUTLINE, 0);
+        DashedRectangle.render(context, hoveredElement.node().getBounds(), DEBUG_NODE_OUTLINE);
 
         // Also outline any inline-elements in the block
         if (hoveredElement.content() != null) {
             if (hoveredElement.node() instanceof LytFlowContainer flowContainer) {
                 flowContainer.enumerateContentBounds(hoveredElement.content())
                         .forEach(bound -> {
-                            DashedRectangle.render(context.poseStack(), bound, DEBUG_CONTENT_OUTLINE, 0);
+                            DashedRectangle.render(context, bound, DEBUG_CONTENT_OUTLINE);
                         });
             }
         }
-
-        GL20.glLogicOp(GL20.GL_COPY);
-        GL20.glDisable(GL20.GL_COLOR_LOGIC_OP);
 
         // Render the class-name of the hovered node to make it easier to identify
         var bounds = hoveredElement.node().getBounds();
@@ -289,7 +281,7 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
                 bounds.x(),
                 bounds.bottom());
 
-        context.poseStack().popPose();
+        context.poseStack().popMatrix();
     }
 
     @Override
@@ -310,36 +302,37 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
     }
 
     @Override
-    public boolean scaledMouseClicked(double mouseX, double mouseY, int button) {
-        if (super.scaledMouseClicked(mouseX, mouseY, button)) {
+    public boolean scaledMouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (super.scaledMouseClicked(event, doubleClick)) {
             return true;
         }
 
-        var docPoint = getDocumentPoint(mouseX, mouseY);
+        var docPoint = getDocumentPoint(event.x(), event.y());
         if (docPoint != null) {
-            if (documentClicked(docPoint, button)) {
+            if (documentClicked(docPoint, event.buttonInfo())) {
                 return true;
             }
 
             return dispatchEvent(docPoint.x(), docPoint.y(), el -> {
-                return el.mouseClicked(this, docPoint.x(), docPoint.y(), button);
+                return el.mouseClicked(this, docPoint.x(), docPoint.y(), event.buttonInfo(), doubleClick);
             });
         } else {
             return false;
         }
     }
 
-    protected boolean documentClicked(UiPoint documentPoint, int button) {
+    protected boolean documentClicked(UiPoint documentPoint, MouseButtonInfo button) {
         return false;
     }
 
     @Override
-    public boolean scaledMouseReleased(double mouseX, double mouseY, int button) {
+    public boolean scaledMouseReleased(MouseButtonEvent event) {
         if (mouseCaptureTarget != null) {
             var currentTarget = mouseCaptureTarget;
 
-            var docPointUnclamped = getDocumentPointUnclamped(mouseX, mouseY);
-            boolean handled = currentTarget.mouseReleased(this, docPointUnclamped.x(), docPointUnclamped.y(), button);
+            var docPointUnclamped = getDocumentPointUnclamped(event.x(), event.y());
+            boolean handled = currentTarget.mouseReleased(this, docPointUnclamped.x(), docPointUnclamped.y(),
+                    event.buttonInfo());
 
             releaseMouseCapture(currentTarget);
             if (handled) {
@@ -347,14 +340,14 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
             }
         }
 
-        if (super.scaledMouseReleased(mouseX, mouseY, button)) {
+        if (super.scaledMouseReleased(event)) {
             return true;
         }
 
-        var docPoint = getDocumentPoint(mouseX, mouseY);
+        var docPoint = getDocumentPoint(event.x(), event.y());
         if (docPoint != null) {
             return dispatchEvent(docPoint.x(), docPoint.y(), el -> {
-                return el.mouseReleased(this, docPoint.x(), docPoint.y(), button);
+                return el.mouseReleased(this, docPoint.x(), docPoint.y(), event.buttonInfo());
             });
         } else {
             return false;
@@ -497,15 +490,17 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
         return true;
     }
 
-    protected final void renderDocumentTooltip(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+    protected final void renderDocumentTooltip(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY,
+            float partialTick) {
         var document = getDocumentWithLayout();
         // Render tooltip
         if (document != null && document.getHoveredElement() != null) {
+            guiGraphics.extractDeferredElements(mouseX, mouseY, partialTick);
             renderTooltip(guiGraphics, mouseX, mouseY);
         }
     }
 
-    private void renderTooltip(GuiGraphics guiGraphics, int x, int y) {
+    private void renderTooltip(GuiGraphicsExtractor guiGraphics, int x, int y) {
         var docPos = getDocumentPoint(x, y);
         if (docPos == null) {
             return;
@@ -519,13 +514,18 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
             dispatchInteraction(
                     hoveredElement,
                     el -> el.getTooltip(docPos.x(), docPos.y()))
-                    .ifPresent(tooltip -> renderTooltip(guiGraphics, tooltip, x, y));
+                    .ifPresent(tooltip -> renderTooltip(guiGraphics, tooltip, x, y, null));
         }
     }
 
-    private void renderTooltip(GuiGraphics guiGraphics, GuideTooltip tooltip, int mouseX, int mouseY) {
+    private void renderTooltip(GuiGraphicsExtractor guiGraphics, GuideTooltip tooltip, int mouseX, int mouseY,
+            @Nullable Identifier sprite) {
         var minecraft = Minecraft.getInstance();
-        var clientLines = tooltip.getLines();
+        // The tooltip goes to the right of the mouse, or to its left if it doesn't fit there
+        int spaceRight = this.width - TOOLTIP_MARGIN - (mouseX + 12);
+        int spaceLeft = mouseX - 16 - TOOLTIP_MARGIN;
+        int iconWidth = tooltip.getIcon().isEmpty() ? 0 : 18;
+        var clientLines = tooltip.getLines(Math.max(spaceLeft, spaceRight) - iconWidth);
 
         if (clientLines.isEmpty()) {
             return;
@@ -536,62 +536,56 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
 
         for (var clientTooltipComponent : clientLines) {
             frameWidth = Math.max(frameWidth, clientTooltipComponent.getWidth(minecraft.font));
-            frameHeight += clientTooltipComponent.getHeight();
+            frameHeight += clientTooltipComponent.getHeight(font);
         }
 
-        if (!tooltip.getIcon().isEmpty()) {
+        var icon = tooltip.getIcon();
+
+        if (!icon.isEmpty()) {
             frameWidth += 18;
             frameHeight = Math.max(frameHeight, 18);
         }
 
         int x = mouseX + 12;
         int y = mouseY - 12;
-        if (x + frameWidth > this.width) {
-            x -= 28 + frameWidth;
+        if (frameWidth > spaceRight) {
+            x = Math.max(TOOLTIP_MARGIN, mouseX - 16 - frameWidth);
         }
 
         if (y + frameHeight + 6 > this.height) {
             y = this.height - frameHeight - 6;
         }
+        y = Math.max(TOOLTIP_MARGIN, y);
 
-        int zOffset = 400;
+        TooltipRenderUtil.extractTooltipBackground(guiGraphics, x, y, frameWidth, frameHeight, sprite);
 
-        TooltipRenderUtil.renderTooltipBackground(guiGraphics, x, y, frameWidth, frameHeight, zOffset);
-
-        if (!tooltip.getIcon().isEmpty()) {
+        if (!icon.isEmpty()) {
             x += 18;
         }
 
-        var poseStack = guiGraphics.pose();
         var bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
-        poseStack.pushPose();
-        poseStack.translate(0.0, 0.0, zOffset);
         int currentY = y;
 
         // Batch-render tooltip text first
         for (int i = 0; i < clientLines.size(); ++i) {
             var line = clientLines.get(i);
-            line.renderText(minecraft.font, x, currentY, poseStack.last().pose(), bufferSource);
-            currentY += line.getHeight() + (i == 0 ? 2 : 0);
+            line.extractText(guiGraphics, minecraft.font, x, currentY);
+            currentY += line.getHeight(font) + (i == 0 ? 2 : 0);
         }
 
         bufferSource.endBatch();
 
         // Then render tooltip decorations, items, etc.
         currentY = y;
-        if (!tooltip.getIcon().isEmpty()) {
-            poseStack.pushPose();
-            poseStack.translate(0, 0, zOffset);
-            guiGraphics.renderItem(tooltip.getIcon(), x - 18, y);
-            poseStack.popPose();
+        if (!icon.isEmpty()) {
+            guiGraphics.item(icon, x - 18, y);
         }
 
         for (int i = 0; i < clientLines.size(); ++i) {
             var line = clientLines.get(i);
-            line.renderImage(minecraft.font, x, currentY, guiGraphics);
-            currentY += line.getHeight() + (i == 0 ? 2 : 0);
+            line.extractImage(minecraft.font, x, currentY, frameWidth, frameHeight, guiGraphics);
+            currentY += line.getHeight(font) + (i == 0 ? 2 : 0);
         }
-        poseStack.popPose();
     }
 
     @Override

@@ -3,11 +3,11 @@ package guideme.compiler;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 class FrontmatterTest {
-    private static final ResourceLocation PAGE_ID = ResourceLocation.fromNamespaceAndPath("testmod", "page.md");
+    private static final Identifier PAGE_ID = Identifier.fromNamespaceAndPath("testmod", "page.md");
 
     @Test
     void maxDepthIsUnsetByDefault() {

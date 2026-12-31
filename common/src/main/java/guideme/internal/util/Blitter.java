@@ -18,29 +18,33 @@
 
 package guideme.internal.util;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import guideme.internal.GuideME;
 import java.util.Objects;
+import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FastColor;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
-import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11;
+import org.joml.Matrix3x2f;
 
 /**
  * Utility class for drawing rectangular textures in the UI.
  */
 public final class Blitter {
+    public static final RenderPipeline GUI_TEXTURED_OPAQUE = RenderPipeline
+            .builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
+            .withLocation(GuideME.makeId("pipeline/gui_textured_opaque"))
+            .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_COLOR))
+            .build();
 
     // This assumption is obviously bogus, but currently all textures are this size,
     // and it's impossible to get the texture size from an already loaded texture.
@@ -49,7 +53,7 @@ public final class Blitter {
     public static final int DEFAULT_TEXTURE_WIDTH = 256;
     public static final int DEFAULT_TEXTURE_HEIGHT = 256;
 
-    private final ResourceLocation texture;
+    private final Identifier texture;
     // This texture size is only used to convert the source rectangle into uv coordinates (which are [0,1] and work
     // with textures of any size at runtime).
     private final int referenceWidth;
@@ -62,9 +66,8 @@ public final class Blitter {
     private Rect2i destRect = new Rect2i(0, 0, 0, 0);
     private boolean blending = true;
     private TextureTransform transform = TextureTransform.NONE;
-    private int zOffset;
 
-    Blitter(ResourceLocation texture, int referenceWidth, int referenceHeight) {
+    Blitter(Identifier texture, int referenceWidth, int referenceHeight) {
         this.texture = texture;
         this.referenceWidth = referenceWidth;
         this.referenceHeight = referenceHeight;
@@ -73,7 +76,7 @@ public final class Blitter {
     /**
      * Creates a blitter where the source rectangle is in relation to a 256x256 pixel texture.
      */
-    public static Blitter texture(ResourceLocation file) {
+    public static Blitter texture(Identifier file) {
         return texture(file, DEFAULT_TEXTURE_WIDTH, DEFAULT_TEXTURE_HEIGHT);
     }
 
@@ -87,7 +90,7 @@ public final class Blitter {
     /**
      * Creates a blitter where the source rectangle is in relation to a texture of the given size.
      */
-    public static Blitter texture(ResourceLocation file, int referenceWidth, int referenceHeight) {
+    public static Blitter texture(Identifier file, int referenceWidth, int referenceHeight) {
         return new Blitter(file, referenceWidth, referenceHeight);
     }
 
@@ -192,10 +195,10 @@ public final class Blitter {
     }
 
     public Blitter colorArgb(int packedArgb) {
-        this.a = FastColor.ARGB32.alpha(packedArgb);
-        this.r = FastColor.ARGB32.red(packedArgb);
-        this.g = FastColor.ARGB32.green(packedArgb);
-        this.b = FastColor.ARGB32.blue(packedArgb);
+        this.a = ARGB.alpha(packedArgb);
+        this.r = ARGB.red(packedArgb);
+        this.g = ARGB.green(packedArgb);
+        this.b = ARGB.blue(packedArgb);
         return this;
     }
 
@@ -233,15 +236,7 @@ public final class Blitter {
         return color(r, g, b);
     }
 
-    public Blitter zOffset(int offset) {
-        this.zOffset = offset;
-        return this;
-    }
-
-    public void blit(GuiGraphics guiGraphics) {
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, this.texture);
-
+    public void blit(GuiGraphicsExtractor guiGraphics) {
         // With no source rectangle, we'll use the entirety of the texture. This happens rarely though.
         float minU, minV, maxU, maxV;
         if (srcRect == null) {
@@ -281,30 +276,23 @@ public final class Blitter {
             y2 += srcRect.getHeight();
         }
 
-        Matrix4f matrix = guiGraphics.pose().last().pose();
-
-        var bufferbuilder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
-                DefaultVertexFormat.POSITION_TEX_COLOR);
-        bufferbuilder.addVertex(matrix, x1, y2, zOffset)
-                .setUv(minU, maxV)
-                .setColor(r, g, b, a);
-        bufferbuilder.addVertex(matrix, x2, y2, zOffset)
-                .setUv(maxU, maxV)
-                .setColor(r, g, b, a);
-        bufferbuilder.addVertex(matrix, x2, y1, zOffset)
-                .setUv(maxU, minV)
-                .setColor(r, g, b, a);
-        bufferbuilder.addVertex(matrix, x1, y1, zOffset)
-                .setUv(minU, minV)
-                .setColor(r, g, b, a);
-
+        RenderPipeline pipeline;
         if (blending) {
-            RenderSystem.enableBlend();
-            RenderSystem.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            pipeline = RenderPipelines.GUI_TEXTURED;
         } else {
-            RenderSystem.disableBlend();
+            pipeline = GUI_TEXTURED_OPAQUE;
         }
-        BufferUploader.drawWithShader(bufferbuilder.buildOrThrow());
-    }
 
+        var texture = Minecraft.getInstance().getTextureManager().getTexture(this.texture);
+        guiGraphics.guiRenderState.addGuiElement(new BlitRenderState(
+                pipeline,
+                TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler()),
+                new Matrix3x2f(guiGraphics.pose()),
+                (int) x1, (int) y1,
+                (int) x2, (int) y2,
+                minU, maxU,
+                minV, maxV,
+                ARGB.color(a, r, g, b),
+                guiGraphics.scissorStack.peek()));
+    }
 }

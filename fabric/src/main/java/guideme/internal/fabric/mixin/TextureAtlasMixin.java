@@ -3,7 +3,8 @@ package guideme.internal.fabric.mixin;
 import guideme.render.GuiAssets;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -15,11 +16,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class TextureAtlasMixin {
     @Shadow
     @Final
-    private ResourceLocation location;
+    private Identifier location;
 
     @Inject(method = "upload", at = @At("TAIL"))
     private void guideme$resetSprites(SpriteLoader.Preparations preparations, CallbackInfo ci) {
-        if (location.equals(GuiAssets.GUI_SPRITE_ATLAS)) {
+        if (location.equals(AtlasIds.GUI)) {
             GuiAssets.resetSprites();
         }
     }

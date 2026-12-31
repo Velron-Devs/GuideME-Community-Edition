@@ -23,15 +23,13 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.attribute.EnvironmentAttributeReader;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipBlockStateContext;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.LightLayer;
@@ -91,8 +89,8 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public long dayTime() {
-        return delegate.dayTime();
+    public EnvironmentAttributeReader environmentAttributes() {
+        return delegate.environmentAttributes();
     }
 
     @Override
@@ -137,7 +135,7 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
 
     @Override
     public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) {
-        return delegate.getCurrentDifficultyAt(pos);
+        return new DifficultyInstance(delegate.getDifficulty(), 0L, 0L, 0);
     }
 
     @Override
@@ -167,25 +165,14 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public void blockUpdated(BlockPos pos, Block block) {
-        delegate.blockUpdated(pos, block);
+    public void playSound(@Nullable Entity p_393651_, BlockPos p_250192_, SoundEvent p_249887_, SoundSource p_250593_) {
+        delegate.playSound(p_393651_, p_250192_, p_249887_, p_250593_);
     }
 
     @Override
-    public void neighborShapeChanged(Direction direction, BlockState queried, BlockPos pos, BlockPos offsetPos,
-            int flags, int recursionLevel) {
-        delegate.neighborShapeChanged(direction, queried, pos, offsetPos, flags, recursionLevel);
-    }
-
-    @Override
-    public void playSound(@Nullable Player player, BlockPos pos, SoundEvent sound, SoundSource source) {
-        delegate.playSound(player, pos, sound, source);
-    }
-
-    @Override
-    public void playSound(@Nullable Player player, BlockPos pos, SoundEvent sound, SoundSource source, float volume,
-            float pitch) {
-        delegate.playSound(player, pos, sound, source, volume, pitch);
+    public void playSound(@Nullable Entity p_393763_, BlockPos p_46776_, SoundEvent p_46777_, SoundSource p_46778_,
+            float p_46779_, float p_46780_) {
+        delegate.playSound(p_393763_, p_46776_, p_46777_, p_46778_, p_46779_, p_46780_);
     }
 
     @Override
@@ -195,8 +182,8 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public void levelEvent(@Nullable Player player, int type, BlockPos pos, int data) {
-        delegate.levelEvent(player, type, pos, data);
+    public void levelEvent(@Nullable Entity entity, int type, BlockPos pos, int data) {
+        delegate.levelEvent(entity, type, pos, data);
     }
 
     @Override
@@ -301,49 +288,6 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
 
     @Override
     @Nullable
-    public Player getNearestPlayer(TargetingConditions predicate, LivingEntity target) {
-        return delegate.getNearestPlayer(predicate, target);
-    }
-
-    @Override
-    @Nullable
-    public Player getNearestPlayer(TargetingConditions predicate, LivingEntity target, double x, double y, double z) {
-        return delegate.getNearestPlayer(predicate, target, x, y, z);
-    }
-
-    @Override
-    @Nullable
-    public Player getNearestPlayer(TargetingConditions predicate, double x, double y, double z) {
-        return delegate.getNearestPlayer(predicate, x, y, z);
-    }
-
-    @Override
-    @Nullable
-    public <T extends LivingEntity> T getNearestEntity(Class<? extends T> entityClazz, TargetingConditions conditions,
-            @Nullable LivingEntity target, double x, double y, double z, AABB boundingBox) {
-        return delegate.getNearestEntity(entityClazz, conditions, target, x, y, z, boundingBox);
-    }
-
-    @Override
-    @Nullable
-    public <T extends LivingEntity> T getNearestEntity(List<? extends T> entities, TargetingConditions predicate,
-            @Nullable LivingEntity target, double x, double y, double z) {
-        return delegate.getNearestEntity(entities, predicate, target, x, y, z);
-    }
-
-    @Override
-    public List<Player> getNearbyPlayers(TargetingConditions predicate, LivingEntity target, AABB area) {
-        return delegate.getNearbyPlayers(predicate, target, area);
-    }
-
-    @Override
-    public <T extends LivingEntity> List<T> getNearbyEntities(Class<T> entityClazz, TargetingConditions entityPredicate,
-            LivingEntity entity, AABB area) {
-        return delegate.getNearbyEntities(entityClazz, entityPredicate, entity, area);
-    }
-
-    @Override
-    @Nullable
     public Player getPlayerByUUID(UUID uniqueId) {
         return delegate.getPlayerByUUID(uniqueId);
     }
@@ -380,11 +324,6 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public int getBlockTint(BlockPos blockPos, ColorResolver colorResolver) {
-        return delegate.getBlockTint(blockPos, colorResolver);
-    }
-
-    @Override
     public Holder<Biome> getNoiseBiome(int i, int j, int k) {
         return delegate.getNoiseBiome(i, j, k);
     }
@@ -408,11 +347,6 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     @Override
     public DimensionType dimensionType() {
         return delegate.dimensionType();
-    }
-
-    @Override
-    public int getMinBuildHeight() {
-        return delegate.getMinBuildHeight();
     }
 
     @Override
@@ -533,11 +467,6 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public float getShade(Direction direction, boolean shade) {
-        return delegate.getShade(direction, shade);
-    }
-
-    @Override
     public LevelLightEngine getLightEngine() {
         return delegate.getLightEngine();
     }
@@ -579,11 +508,6 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public int getMaxLightLevel() {
-        return delegate.getMaxLightLevel();
-    }
-
-    @Override
     public Stream<BlockState> getBlockStates(AABB area) {
         return delegate.getBlockStates(area);
     }
@@ -621,23 +545,8 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     }
 
     @Override
-    public int getMaxBuildHeight() {
-        return delegate.getMaxBuildHeight();
-    }
-
-    @Override
     public int getSectionsCount() {
         return delegate.getSectionsCount();
-    }
-
-    @Override
-    public int getMinSection() {
-        return delegate.getMinSection();
-    }
-
-    @Override
-    public int getMaxSection() {
-        return delegate.getMaxSection();
     }
 
     @Override
@@ -763,21 +672,6 @@ class FakeForwardingServerLevel implements LoaderForwardingLevel {
     @Override
     public boolean addFreshEntity(Entity entity) {
         return delegate.addFreshEntity(entity);
-    }
-
-    @Override
-    public float getMoonBrightness() {
-        return delegate.getMoonBrightness();
-    }
-
-    @Override
-    public float getTimeOfDay(float partialTick) {
-        return delegate.getTimeOfDay(partialTick);
-    }
-
-    @Override
-    public int getMoonPhase() {
-        return delegate.getMoonPhase();
     }
 
     @Override

@@ -7,17 +7,19 @@ import guideme.internal.screen.GuideScreen;
 import guideme.internal.util.Platform;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.ForkJoinPool;
 import java.util.function.UnaryOperator;
-import net.minecraft.Util;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.commands.Commands;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.RegistryDataLoader;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.ReloadableServerResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.tags.TagLoader;
 import net.minecraft.world.flag.FeatureFlagSet;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.jetbrains.annotations.Nullable;
@@ -83,7 +85,7 @@ public final class GuideOnStartup {
         };
     }
 
-    private record ShowOnStartup(ResourceLocation guideId, @Nullable PageAnchor anchor) {
+    private record ShowOnStartup(Identifier guideId, @Nullable PageAnchor anchor) {
     }
 
     private static ShowOnStartup getShowOnStartup() {
@@ -93,7 +95,7 @@ public final class GuideOnStartup {
         }
 
         var parts = showOnStartup.split("!", 2);
-        var guideId = ResourceLocation.parse(parts[0]);
+        var guideId = Identifier.parse(parts[0]);
         PageAnchor page = null;
         if (parts.length > 1) {
             page = PageAnchor.parse(parts[1]);
@@ -101,13 +103,13 @@ public final class GuideOnStartup {
         return new ShowOnStartup(guideId, page);
     }
 
-    private static Set<ResourceLocation> getGuideIdsToValidate() {
-        Set<ResourceLocation> guidesToValidate = new LinkedHashSet<>();
+    private static Set<Identifier> getGuideIdsToValidate() {
+        Set<Identifier> guidesToValidate = new LinkedHashSet<>();
         var validateGuideIds = System.getProperty("guideme.validateAtStartup");
         if (validateGuideIds != null) {
             var guideIds = validateGuideIds.split(",");
             for (String guideId : guideIds) {
-                guidesToValidate.add(ResourceLocation.parse(guideId));
+                guidesToValidate.add(Identifier.parse(guideId));
             }
         }
         return guidesToValidate;
@@ -126,19 +128,31 @@ public final class GuideOnStartup {
             var resourceManager = new MultiPackResourceManager(PackType.SERVER_DATA,
                     packRepository.openAllSelected());
 
+            var postponedTags = TagLoader.loadTagsForExistingRegistries(resourceManager,
+                    layeredAccess.getLayer(RegistryLayer.STATIC));
             var worldgenLayer = RegistryDataLoader.load(
                     resourceManager,
-                    layeredAccess.getAccessForLoading(RegistryLayer.WORLDGEN),
-                    Services.PLATFORM.getDataPackRegistries());
+                    TagLoader.buildUpdatedLookups(layeredAccess.getAccessForLoading(RegistryLayer.WORLDGEN),
+                            postponedTags),
+                    Services.PLATFORM.getDataPackRegistries(),
+                    ForkJoinPool.commonPool()).join();
             layeredAccess = layeredAccess.replaceFrom(RegistryLayer.WORLDGEN, worldgenLayer);
 
             var stuff = ReloadableServerResources.loadResources(
                     resourceManager,
                     layeredAccess,
+                    postponedTags,
                     FeatureFlagSet.of(),
                     Commands.CommandSelection.ALL,
-                    0,
-                    Util.backgroundExecutor(),
+                    PermissionSet.ALL_PERMISSIONS,
+                    command -> {
+                        try {
+                            command.run();
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                            throw e;
+                        }
+                    },
                     command -> {
                         try {
                             command.run();
@@ -147,7 +161,7 @@ public final class GuideOnStartup {
                             throw e;
                         }
                     }).get();
-            stuff.updateRegistryTags();
+            stuff.updateComponentsAndStaticRegistryTags();
             Platform.fallbackClientRecipeManager = stuff.getRecipeManager();
             Platform.fallbackClientRegistryAccess = layeredAccess.compositeAccess();
         } catch (Exception e) {

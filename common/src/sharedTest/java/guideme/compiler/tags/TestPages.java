@@ -6,7 +6,7 @@ import guideme.compiler.PageCompiler;
 import guideme.compiler.TagCompiler;
 import guideme.extensions.ExtensionCollection;
 import guideme.internal.GuideME;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Compiles single pages for tag compiler tests. Requires {@link guideme.MinecraftExtension}.
@@ -37,7 +37,7 @@ final class TestPages {
                 .register(false)
                 .disableOpenHotkey()
                 .build();
-        var parsed = PageCompiler.parse(GuideME.MOD_ID, "en_us", ResourceLocation.parse(pageId), markdown);
+        var parsed = PageCompiler.parse(GuideME.MOD_ID, "en_us", Identifier.parse(pageId), markdown);
         return PageCompiler.compile(guide, extensions.build(), parsed);
     }
 }

@@ -13,6 +13,12 @@ sourceSets {
     test.java.srcDir(project(':common').file('src/sharedTest/java'))
 }
 
+// The runs start from testmod. Since 26.1 NeoForge finds libraries on the
+// ordinary runtime classpath.
+configurations {
+    testmodRuntimeClasspath.extendsFrom shaded, guideExportOnly
+}
+
 dependencies {
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation platform("org.assertj:assertj-bom:${assertj_version}")
@@ -22,7 +28,7 @@ dependencies {
     testImplementation 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.awaitility:awaitility:4.3.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.12.0'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.21.0'
     testImplementation "net.neoforged:testframework:${neo_version}"
 
     testmodRuntimeOnly sourceSets.main.output
@@ -78,7 +84,6 @@ neoForge {
             disableIdeRun()
             loadedMods = [mods.guideme, mods.testmod]
             sourceSet = sourceSets.testmod
-            additionalRuntimeClasspathConfiguration.extendsFrom configurations.shaded, configurations.guideExportOnly
             // The test mod's guide reloads as its files are saved.
             systemProperty 'guideme.testmod.guide.sources', testmodGuide
             systemProperty 'forge.logging.markers', 'REGISTRIES'
@@ -113,7 +118,7 @@ neoForge {
         // NeoForge-only data out of it: Fabric ignores a recipe's
         // neoforge:conditions and loads the recipe regardless.
         data {
-            data()
+            clientData()
             gameDirectory = rootProject.file("run/${minecraft_version}/neoforge/data")
             programArguments.addAll('--mod', mod_id, '--all',
                     '--output', rootProject.file('common/src/generated/resources/').absolutePath,
@@ -126,6 +131,7 @@ neoForge {
     unitTest {
         enable()
         testedMod = mods.guidemetest
+        loadedMods = [mods.guidemetest, mods.testmod]
     }
 }
 

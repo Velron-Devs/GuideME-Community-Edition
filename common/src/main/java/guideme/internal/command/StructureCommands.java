@@ -28,15 +28,17 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -94,7 +96,7 @@ public final class StructureCommands {
     private static void registerPlaceAllStructures(LiteralArgumentBuilder<CommandSourceStack> rootCommand) {
         LiteralArgumentBuilder<CommandSourceStack> subcommand = literal("placeallstructures");
         // Only usable on singleplayer worlds and only by the local player (in case it is opened to LAN)
-        subcommand = subcommand.requires(c -> c.hasPermission(2));
+        subcommand = subcommand.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS));
 
         subcommand.then(Commands.argument("origin", BlockPosArgument.blockPos())
                 .executes(context -> {
@@ -104,7 +106,7 @@ public final class StructureCommands {
                     }
 
                     var origin = BlockPosArgument.getBlockPos(context, "origin");
-                    placeAllStructures(level, origin);
+                    placeAllStructures(context.getSource(), level, origin);
                     return 0;
                 }));
 
@@ -124,7 +126,7 @@ public final class StructureCommands {
                                     }
 
                                     var origin = BlockPosArgument.getBlockPos(context, "origin");
-                                    placeAllStructures(level, new MutableObject<>(origin), guide);
+                                    placeAllStructures(context.getSource(), level, new MutableObject<>(origin), guide);
                                     return 0;
                                 })));
 
@@ -135,7 +137,7 @@ public final class StructureCommands {
         LiteralArgumentBuilder<CommandSourceStack> importSubcommand = literal("importstructure");
         // Only usable on singleplayer worlds and only by the local player (in case it is opened to LAN)
         importSubcommand
-                .requires(c -> c.hasPermission(2))
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.argument("origin", BlockPosArgument.blockPos())
                         .executes(context -> {
                             var level = getIntegratedServerLevel(context);
@@ -144,27 +146,27 @@ public final class StructureCommands {
                             }
 
                             var origin = BlockPosArgument.getBlockPos(context, "origin");
-                            importStructure(getIntegratedServerLevel(context), origin);
+                            importStructure(context.getSource(), getIntegratedServerLevel(context), origin);
                             return 0;
                         }));
         rootCommand.then(importSubcommand);
     }
 
-    private static void placeAllStructures(ServerLevel level, BlockPos origin) {
+    private static void placeAllStructures(CommandSourceStack source, ServerLevel level, BlockPos origin) {
 
         var currentPos = new MutableObject<>(origin);
 
         for (var guide : GuideRegistry.getAll()) {
-            placeAllStructures(level, currentPos, guide);
+            placeAllStructures(source, level, currentPos, guide);
         }
 
     }
 
-    private static void placeAllStructures(ServerLevel level, MutableObject<BlockPos> origin, MutableGuide guide) {
+    private static void placeAllStructures(CommandSourceStack source, ServerLevel level, MutableObject<BlockPos> origin,
+            MutableGuide guide) {
         var minecraft = Minecraft.getInstance();
         var server = minecraft.getSingleplayerServer();
-        var player = minecraft.player;
-        if (server == null || player == null) {
+        if (server == null) {
             return;
         }
 
@@ -203,7 +205,7 @@ public final class StructureCommands {
                 });
             } catch (IOException e) {
                 LOG.error("Failed to find all structures.", e);
-                player.sendSystemMessage(Component.literal(e.toString()));
+                source.sendFailure(Component.literal(e.toString()));
                 return;
             }
         }
@@ -213,7 +215,6 @@ public final class StructureCommands {
             var contentSupplier = pair.getRight();
             LOG.info("Placing {}", snbtFile);
             try {
-                var manager = level.getServer().getStructureManager();
                 CompoundTag compound;
                 var textInFile = contentSupplier.get();
                 if (textInFile == null) {
@@ -221,7 +222,7 @@ public final class StructureCommands {
                 }
                 compound = NbtUtils.snbtToStructure(textInFile);
 
-                var structure = manager.readStructure(compound);
+                var structure = readStructure(level, compound);
                 var pos = origin.getValue();
                 if (!structure.placeInWorld(
                         level,
@@ -230,22 +231,35 @@ public final class StructureCommands {
                         new StructurePlaceSettings(),
                         new SingleThreadedRandomSource(0L),
                         Block.UPDATE_CLIENTS)) {
-                    player.sendSystemMessage(Component.literal("Failed to place " + snbtFile));
+                    source.sendFailure(Component.literal("Failed to place " + snbtFile));
                 }
 
                 origin.setValue(origin.getValue().offset(structure.getSize().getX() + 2, 0, 0));
             } catch (Exception e) {
                 LOG.error("Failed to place {}.", snbtFile, e);
-                player.sendSystemMessage(Component.literal("Failed to place " + snbtFile + ": " + e));
+                source.sendFailure(Component.literal("Failed to place " + snbtFile + ": " + e));
             }
         }
+
+        source.sendSuccess(() -> Component.literal("Placed " + structures.size() + " structures"), true);
     }
 
-    private static void importStructure(ServerLevel level, BlockPos origin) {
+    private static StructureTemplate readStructure(ServerLevel level, CompoundTag tag) {
+        HolderGetter<Block> blockLookup = level.registryAccess()
+                .lookupOrThrow(Registries.BLOCK)
+                .filterFeatures(level.enabledFeatures());
+
+        StructureTemplate structureTemplate = new StructureTemplate();
+        int version = NbtUtils.getDataVersion(tag, 500);
+        structureTemplate.load(blockLookup,
+                DataFixTypes.STRUCTURE.updateToCurrentVersion(level.getServer().getFixerUpper(), tag, version));
+        return structureTemplate;
+    }
+
+    private static void importStructure(CommandSourceStack source, ServerLevel level, BlockPos origin) {
         var minecraft = Minecraft.getInstance();
         var server = minecraft.getSingleplayerServer();
-        var player = minecraft.player;
-        if (server == null || player == null) {
+        if (server == null) {
             return;
         }
 
@@ -259,13 +273,13 @@ public final class StructureCommands {
                     lastOpenedOrSavedPath = selectedPath; // remember for save dialog
                     try {
                         if (placeStructure(level, origin, selectedPath)) {
-                            player.sendSystemMessage(Component.literal("Placed structure"));
+                            source.sendSuccess(() -> Component.literal("Placed structure"), true);
                         } else {
-                            player.sendSystemMessage(Component.literal("Failed to place structure"));
+                            source.sendFailure(Component.literal("Failed to place structure"));
                         }
                     } catch (Exception e) {
                         LOG.error("Failed to place structure.", e);
-                        player.sendSystemMessage(Component.literal(e.toString()));
+                        source.sendFailure(Component.literal(e.toString()));
                     }
 
                     return null;
@@ -280,7 +294,6 @@ public final class StructureCommands {
     private static boolean placeStructure(ServerLevel level,
             BlockPos origin,
             String structurePath) throws CommandSyntaxException, IOException {
-        var manager = level.getServer().getStructureManager();
         CompoundTag compound;
         if (structurePath.toLowerCase(Locale.ROOT).endsWith(".snbt")) {
             var textInFile = Files.readString(Paths.get(structurePath), StandardCharsets.UTF_8);
@@ -290,7 +303,7 @@ public final class StructureCommands {
                 compound = NbtIo.readCompressed(is, NbtAccounter.unlimitedHeap());
             }
         }
-        var structure = manager.readStructure(compound);
+        var structure = readStructure(level, compound);
         return structure.placeInWorld(
                 level,
                 origin,
@@ -304,7 +317,7 @@ public final class StructureCommands {
         LiteralArgumentBuilder<CommandSourceStack> exportSubcommand = literal("exportstructure");
         // Only usable on singleplayer worlds and only by the local player (in case it is opened to LAN)
         exportSubcommand
-                .requires(c -> c.hasPermission(2))
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.argument("origin", BlockPosArgument.blockPos())
                         .then(Commands.argument("sizeX", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("sizeY", IntegerArgumentType.integer(1))
@@ -320,13 +333,13 @@ public final class StructureCommands {
                                                     var sizeY = IntegerArgumentType.getInteger(context, "sizeY");
                                                     var sizeZ = IntegerArgumentType.getInteger(context, "sizeZ");
                                                     var size = new Vec3i(sizeX, sizeY, sizeZ);
-                                                    exportStructure(level, origin, size);
+                                                    exportStructure(context.getSource(), level, origin, size);
                                                     return 0;
                                                 })))));
         rootCommand.then(exportSubcommand);
     }
 
-    private static void exportStructure(ServerLevel level, BlockPos origin, Vec3i size) {
+    private static void exportStructure(CommandSourceStack source, ServerLevel level, BlockPos origin, Vec3i size) {
         var minecraft = Minecraft.getInstance();
         var server = minecraft.getSingleplayerServer();
         var player = minecraft.player;
@@ -364,7 +377,7 @@ public final class StructureCommands {
                                 origin,
                                 actualSize,
                                 false,
-                                Blocks.AIR);
+                                List.of());
 
                         var compound = structureTemplate.save(new CompoundTag());
                         if (selectedPath.toLowerCase(Locale.ROOT).endsWith(".snbt")) {
@@ -376,10 +389,10 @@ public final class StructureCommands {
                             NbtIo.writeCompressed(compound, Paths.get(selectedPath));
                         }
 
-                        player.sendSystemMessage(Component.literal("Saved structure"));
+                        source.sendSuccess(() -> Component.literal("Saved structure"), true);
                     } catch (IOException e) {
                         LOG.error("Failed to save structure.", e);
-                        player.sendSystemMessage(Component.literal(e.toString()));
+                        source.sendFailure(Component.literal(e.toString()));
                     }
 
                     return null;

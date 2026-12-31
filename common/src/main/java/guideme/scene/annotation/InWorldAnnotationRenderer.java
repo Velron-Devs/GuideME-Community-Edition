@@ -1,6 +1,10 @@
 package guideme.scene.annotation;
 
-import com.mojang.blaze3d.platform.GlConst;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.DepthStencilState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -9,41 +13,48 @@ import guideme.color.LightDarkMode;
 import guideme.color.MutableColor;
 import guideme.internal.GuideME;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
-import net.minecraft.util.FastColor;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.LightCoordsUtil;
+import org.jetbrains.annotations.ApiStatus;
 import org.joml.Vector3f;
 
+@ApiStatus.Internal
 public final class InWorldAnnotationRenderer {
 
+    public static final RenderPipeline OCCLUDED_PIPELINE = RenderPipeline.builder(RenderPipelines.ITEM_SNIPPET)
+            .withLocation(GuideME.makeId("pipeline/annotation_occluded"))
+            .withShaderDefine("ALPHA_CUTOUT", 0.1F)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN, false))
+            .withVertexFormat(DefaultVertexFormat.BLOCK, VertexFormat.Mode.QUADS)
+            .build();
+
     private static final RenderType OCCLUDED = RenderType.create(
-            "annotation_occluded",
-            DefaultVertexFormat.BLOCK,
-            VertexFormat.Mode.QUADS,
-            0x100000,
-            false,
-            true,
-            RenderType.CompositeState.builder()
-                    .setLightmapState(RenderType.LIGHTMAP)
-                    .setShaderState(RenderType.RENDERTYPE_TRANSLUCENT_SHADER)
-                    .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
-                    .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                    .setDepthTestState(RenderStateShard.GREATER_DEPTH_TEST)
-                    .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-                    .createCompositeState(false));
+            "guideme_annotation_occluded",
+            RenderSetup.builder(OCCLUDED_PIPELINE)
+                    .useLightmap()
+                    .withTexture("Sampler0", TextureAtlas.LOCATION_BLOCKS)
+                    .useLightmap()
+                    .useOverlay()
+                    .createRenderSetup());
 
     private InWorldAnnotationRenderer() {
     }
 
     public static void render(MultiBufferSource.BufferSource buffers, Iterable<InWorldAnnotation> annotations,
             LightDarkMode lightDarkMode) {
-        var sprite = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
-                .apply(GuideME.makeId("block/noise"));
+        var sprite = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS)
+                .getSprite(GuideME.makeId("block/noise"));
 
         var occludedConsumer = buffers.getBuffer(OCCLUDED);
         for (var annotation : annotations) {
@@ -81,12 +92,18 @@ public final class InWorldAnnotationRenderer {
         }
         buffers.endBatch(OCCLUDED);
 
+        // Render two passes to support annotations that are always on top of other annotations
         for (var pass = 1; pass <= 2; pass++) {
             if (pass == 2) {
-                RenderSystem.clear(GlConst.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(
+                        RenderSystem.outputDepthTextureOverride != null
+                                ? RenderSystem.outputDepthTextureOverride.texture()
+                                : Minecraft.getInstance().getMainRenderTarget().getDepthTexture(),
+                        1.0);
             }
 
-            var consumer = buffers.getBuffer(RenderType.translucent());
+            var renderType = RenderTypes.translucentMovingBlock();
+            var consumer = buffers.getBuffer(renderType);
 
             for (var annotation : annotations) {
                 if (annotation.isAlwaysOnTop() != (pass == 2)) {
@@ -120,7 +137,7 @@ public final class InWorldAnnotationRenderer {
                 }
             }
 
-            buffers.endBatch(RenderType.translucent());
+            buffers.endBatch(renderType);
         }
         buffers.endBatch();
     }
@@ -253,15 +270,15 @@ public final class InWorldAnnotationRenderer {
     private static void quad(VertexConsumer consumer, Vector3f faceNormal, int color,
             Vector3f v1, Vector3f v2, Vector3f v3, Vector3f v4,
             TextureAtlasSprite sprite) {
-        var d = Direction.getNearest(faceNormal.x, faceNormal.y, faceNormal.z);
+        var d = Direction.getApproximateNearest(faceNormal.x, faceNormal.y, faceNormal.z);
         var shade = switch (d) {
             case DOWN -> 0.5F;
             case NORTH, SOUTH -> 0.8F;
             case WEST, EAST -> 0.6F;
             default -> 1.0F;
         };
-        color = FastColor.ARGB32.multiply(
-                FastColor.ARGB32.color(255, (int) (shade * 255), (int) (shade * 255), (int) (shade * 255)),
+        color = ARGB.multiply(
+                ARGB.color(255, (int) (shade * 255), (int) (shade * 255), (int) (shade * 255)),
                 color);
 
         vertex(consumer, faceNormal, color, v1, sprite.getU0(), sprite.getV1());
@@ -278,7 +295,8 @@ public final class InWorldAnnotationRenderer {
         consumer.addVertex(bottomLeft.x, bottomLeft.y, bottomLeft.z)
                 .setColor(color)
                 .setUv(u, v)
-                .setLight(LightTexture.FULL_BRIGHT)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightCoordsUtil.FULL_BRIGHT)
                 .setNormal(faceNormal.x(), faceNormal.y(), faceNormal.z());
     }
 }

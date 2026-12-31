@@ -2,6 +2,7 @@ package guideme.internal.siteexport;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.google.gson.TypeAdapter;
 import com.google.gson.internal.bind.JsonTreeWriter;
 import com.google.gson.stream.JsonReader;
@@ -9,16 +10,19 @@ import com.google.gson.stream.JsonWriter;
 import guideme.Guide;
 import guideme.compiler.MdAstNodeAdapter;
 import guideme.compiler.ParsedGuidePage;
+import guideme.extensions.ExtensionCollection;
 import guideme.indices.PageIndex;
 import guideme.internal.siteexport.model.ExportedPageJson;
 import guideme.internal.siteexport.model.FluidInfoJson;
 import guideme.internal.siteexport.model.ItemInfoJson;
 import guideme.internal.siteexport.model.NavigationNodeJson;
+import guideme.internal.siteexport.model.RecipeDisplaysJson;
 import guideme.internal.siteexport.model.SiteExportJson;
 import guideme.internal.util.Platform;
 import guideme.libs.mdast.MdAstVisitor;
 import guideme.libs.mdast.model.MdAstHeading;
 import guideme.libs.mdast.model.MdAstNode;
+import guideme.siteexport.ExportPostProcessor;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -29,26 +33,38 @@ import java.nio.charset.StandardCharsets;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.zip.GZIPOutputStream;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.AbstractCookingRecipe;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.item.crafting.SingleItemRecipe;
+import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
-import net.minecraft.world.item.crafting.SmithingTrimRecipe;
-import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.item.crafting.display.RecipeDisplay;
+import net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay;
+import net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.storage.TagValueOutput;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -66,10 +82,10 @@ public class SiteExportWriter {
             .setPrettyPrinting()
             .disableHtmlEscaping()
             .registerTypeHierarchyAdapter(MdAstNode.class, new MdAstNodeAdapter())
-            // Serialize ResourceLocation as strings
-            .registerTypeAdapter(ResourceLocation.class, new WriteOnlyTypeAdapter<ResourceLocation>() {
+            // Serialize Identifier as strings
+            .registerTypeAdapter(Identifier.class, new WriteOnlyTypeAdapter<Identifier>() {
                 @Override
-                public void write(JsonWriter out, ResourceLocation value) throws IOException {
+                public void write(JsonWriter out, Identifier value) throws IOException {
                     out.value(value.toString());
                 }
             })
@@ -78,8 +94,8 @@ public class SiteExportWriter {
                 @Override
                 public void write(JsonWriter out, Ingredient value) throws IOException {
                     out.beginArray();
-                    for (var item : value.getItems()) {
-                        var itemId = BuiltInRegistries.ITEM.getKey(item.getItem());
+                    for (var item : value.items().toList()) {
+                        var itemId = BuiltInRegistries.ITEM.getKey(item.value());
                         out.value(itemId.toString());
                     }
                     out.endArray();
@@ -117,6 +133,16 @@ public class SiteExportWriter {
                     }
                 }
             })
+            .registerTypeAdapter(ItemStackTemplate.class, new WriteOnlyTypeAdapter<ItemStackTemplate>() {
+                @Override
+                public void write(JsonWriter out, ItemStackTemplate value) throws IOException {
+                    if (value == null) {
+                        out.nullValue();
+                    } else {
+                        out.value(BuiltInRegistries.ITEM.getKey(value.item().value()).toString());
+                    }
+                }
+            })
             // Boolean
             .registerTypeAdapter(Boolean.class, new WriteOnlyTypeAdapter<Boolean>() {
                 @Override
@@ -128,7 +154,11 @@ public class SiteExportWriter {
 
     private final SiteExportJson siteExport = new SiteExportJson();
 
+    private final ExtensionCollection extensions;
+
     public SiteExportWriter(Guide guide) {
+        extensions = guide.getExtensions();
+
         siteExport.defaultNamespace = guide.getDefaultNamespace();
         siteExport.navigationRootNodes = guide.getNavigationTree().getRootNodes()
                 .stream()
@@ -154,61 +184,130 @@ public class SiteExportWriter {
         siteExport.fluids.put(fluidInfo.id, fluidInfo);
     }
 
-    public void addRecipe(ResourceLocation id, CraftingRecipe recipe) {
+    /**
+     * Adds a standard shaped or shapeless crafting recipe.
+     *
+     * @return false if the recipe is not a standard shaped or shapeless crafting recipe.
+     */
+    public boolean addRecipe(ResourceKey<Recipe<?>> id, CraftingRecipe recipe) {
         Map<String, Object> fields = new HashMap<>();
         if (recipe instanceof ShapedRecipe shapedRecipe) {
             fields.put("shapeless", false);
             fields.put("width", shapedRecipe.getWidth());
             fields.put("height", shapedRecipe.getHeight());
-        } else {
+            fields.put("ingredients", shapedRecipe.getIngredients().stream().map(this::unwrapIngredient).toList());
+
+            var resultItem = shapedRecipe.result;
+            fields.put("resultItem", resultItem);
+            fields.put("resultCount", resultItem.count());
+        } else if (recipe instanceof ShapelessRecipe shapelessRecipe) {
             fields.put("shapeless", true);
+            fields.put("ingredients", shapelessRecipe.ingredients);
+
+            var resultItem = shapelessRecipe.result;
+            fields.put("resultItem", resultItem);
+            fields.put("resultCount", resultItem.count());
+        } else {
+            return false;
         }
 
-        ItemStack resultItem = recipe.getResultItem(null);
-        fields.put("resultItem", resultItem);
-        fields.put("resultCount", resultItem.getCount());
-        fields.put("ingredients", recipe.getIngredients());
-
         addRecipe(id, recipe, fields);
+        return true;
     }
 
-    public void addRecipe(ResourceLocation id, AbstractCookingRecipe recipe) {
+    /**
+     * Adds the recipe displays of a recipe that could not be exported otherwise. They are exported separately from the
+     * recipes, since there is no 1:1 relationship between a recipe and its displays.
+     *
+     * @return false if the recipe has no recipe displays.
+     */
+    public boolean addRecipeDisplays(ResourceKey<Recipe<?>> id, Recipe<?> recipe) {
+        var displays = new ArrayList<JsonObject>();
+        for (var display : recipe.display()) {
+            displays.add(GSON.toJsonTree(getRecipeDisplayFields(display)).getAsJsonObject());
+        }
+        if (displays.isEmpty()) {
+            return false;
+        }
+
+        var exportedDisplays = new RecipeDisplaysJson();
+        exportedDisplays.special = recipe.isSpecial();
+        exportedDisplays.displays = displays;
+        if (siteExport.recipeDisplays.put(id.identifier().toString(), exportedDisplays) != null) {
+            throw new RuntimeException("Duplicate recipe displays for id " + id);
+        }
+        return true;
+    }
+
+    private static Map<String, Object> getRecipeDisplayFields(RecipeDisplay display) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("type", BuiltInRegistries.RECIPE_DISPLAY.getKey(display.type()).toString());
+        fields.put("result", resolveItemIds(display.result()));
+        fields.put("resultCount", display.result().resolveForFirstStack(Platform.getSlotDisplayContext()).getCount());
+        fields.put("craftingStation", resolveItemIds(display.craftingStation()));
+
+        if (display instanceof ShapedCraftingRecipeDisplay shapedDisplay) {
+            fields.put("width", shapedDisplay.width());
+            fields.put("height", shapedDisplay.height());
+            fields.put("ingredients",
+                    shapedDisplay.ingredients().stream().map(SiteExportWriter::resolveItemIds).toList());
+        } else if (display instanceof ShapelessCraftingRecipeDisplay shapelessDisplay) {
+            fields.put("ingredients",
+                    shapelessDisplay.ingredients().stream().map(SiteExportWriter::resolveItemIds).toList());
+        }
+
+        return fields;
+    }
+
+    private static List<String> resolveItemIds(SlotDisplay display) {
+        return display.resolveForStacks(Platform.getSlotDisplayContext())
+                .stream()
+                .filter(stack -> !stack.isEmpty())
+                .map(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())
+                .distinct()
+                .toList();
+    }
+
+    public void addRecipe(ResourceKey<Recipe<?>> id, SingleItemRecipe recipe) {
         addRecipe(id, recipe, Map.of(
-                "resultItem", recipe.getResultItem(null),
-                "ingredient", recipe.getIngredients().get(0)));
+                "resultItem", recipe.result(),
+                "ingredient", recipe.input()));
     }
 
-    public void addRecipe(ResourceLocation id, SmithingTransformRecipe recipe) {
-        addRecipe(id, recipe, Map.of(
-                "resultItem", recipe.getResultItem(null),
-                "base", recipe.base,
-                "addition", recipe.addition,
-                "template", recipe.template));
+    public void addRecipe(ResourceKey<Recipe<?>> id, SmithingRecipe recipe) {
+        if (recipe instanceof SmithingTransformRecipe transformRecipe) {
+            addRecipe(id, recipe, Map.of(
+                    "resultItem",
+                    transformRecipe.result.apply(DataComponentPatch.EMPTY),
+                    "base", recipe.baseIngredient(),
+                    "addition", unwrapIngredient(recipe.additionIngredient()),
+                    "template", unwrapIngredient(recipe.templateIngredient())));
+        } else {
+            LOG.warn("Currently can't handle smithing trim recipe {}", id.identifier());
+        }
     }
 
-    public void addRecipe(ResourceLocation id, SmithingTrimRecipe recipe) {
-        addRecipe(id, recipe, Map.of(
-                "base", recipe.base,
-                "addition", recipe.addition,
-                "template", recipe.template));
+    private Object unwrapIngredient(Optional<Ingredient> ingredient) {
+        return ingredient.isPresent() ? ingredient.get() : List.of();
     }
 
-    public void addRecipe(ResourceLocation id, StonecutterRecipe recipe) {
-        addRecipe(id, recipe,
-                Map.of(
-                        "resultItem", recipe.getResultItem(null),
-                        "ingredient", recipe.getIngredients().get(0)));
-    }
-
-    public void addRecipe(ResourceLocation id, Recipe<?> recipe, Map<String, Object> element) {
+    public void addRecipe(ResourceKey<Recipe<?>> id, Recipe<?> recipe, Map<String, Object> element) {
         // Auto-transform ingredients
 
-        var jsonElement = GSON.toJsonTree(element);
+        JsonObject jsonObject;
+        try {
+            jsonObject = GSON.toJsonTree(element).getAsJsonObject();
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to convert recipe " + id + " to json", e);
+        }
 
         var type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType()).toString();
-        jsonElement.getAsJsonObject().addProperty("type", type);
+        jsonObject.addProperty("type", type);
+        if (recipe.isSpecial()) {
+            jsonObject.addProperty("special", true);
+        }
 
-        if (siteExport.recipes.put(id.toString(), jsonElement) != null) {
+        if (siteExport.recipes.put(id.identifier().toString(), jsonObject) != null) {
             throw new RuntimeException("Duplicate recipe id " + id);
         }
     }
@@ -218,10 +317,16 @@ public class SiteExportWriter {
     }
 
     public byte[] toByteArray() throws IOException {
+        var rootNode = (JsonObject) GSON.toJsonTree(siteExport);
+
+        for (var postProcessor : extensions.get(ExportPostProcessor.EXTENSION_POINT)) {
+            postProcessor.postProcess(rootNode);
+        }
+
         var bout = new ByteArrayOutputStream();
         try (var out = new GZIPOutputStream(bout);
                 var writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8))) {
-            GSON.toJson(siteExport, writer);
+            GSON.toJson(rootNode, writer);
         }
         return bout.toByteArray();
     }
@@ -241,7 +346,7 @@ public class SiteExportWriter {
         exportedPage.astRoot = page.getAstRoot();
         exportedPage.frontmatter.putAll(page.getFrontmatter().additionalProperties());
 
-        siteExport.pages.put(page.getId(), exportedPage);
+        siteExport.pages.put(page.getId().toString(), exportedPage);
     }
 
     private String extractPageTitle(ParsedGuidePage page) {
@@ -262,12 +367,16 @@ public class SiteExportWriter {
     }
 
     public String addItem(ItemStack stack) {
-        var itemId = stack.getItem().builtInRegistryHolder().key().location().toString().replace(':', '-');
+        var itemId = stack.getItem().builtInRegistryHolder().key().identifier().toString().replace(':', '-');
         if (stack.getComponentsPatch().isEmpty()) {
             return itemId;
         }
 
-        var serializedTag = (CompoundTag) stack.save(Platform.getClientRegistryAccess());
+        var tagValueOutput = TagValueOutput.createWithContext(ProblemReporter.DISCARDING,
+                Platform.getClientRegistryAccess());
+        tagValueOutput.store(ItemStack.MAP_CODEC, stack);
+
+        var serializedTag = tagValueOutput.buildResult();
 
         MessageDigest digest;
         try {
@@ -292,5 +401,9 @@ public class SiteExportWriter {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    public static String serializeItemStack(@Nullable ItemStack stack) {
+        return stack != null && !stack.isEmpty() ? BuiltInRegistries.ITEM.getKey(stack.getItem()).toString() : null;
     }
 }

@@ -5,13 +5,13 @@ import guideme.document.LytSize;
 import guideme.internal.GuideME;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.stb.STBImage;
 import org.slf4j.Logger;
@@ -29,16 +29,18 @@ public class GuidePageTexture {
 
     private static final Logger LOG = LoggerFactory.getLogger(GuidePageTexture.class);
 
-    // Textures in use by the current page
-    private static final Map<GuidePageTexture, DynamicTexture> usedTextures = new IdentityHashMap<>();
+    // Textures in use by the current page, keyed by image id. Multiple instances may share the same image id
+    // (i.e. the same image used twice on a page), and since the registered texture id is derived from the image id,
+    // registering a second texture would close the first one while it may still be referenced by pending draws.
+    private static final Map<Identifier, Identifier> usedTextures = new HashMap<>();
 
-    private final ResourceLocation id;
+    private final Identifier id;
 
     private final ByteBuffer imageContent;
 
     private final LytSize size;
 
-    private GuidePageTexture(ResourceLocation id, byte @Nullable [] imageContent) {
+    private GuidePageTexture(Identifier id, byte @Nullable [] imageContent) {
         this.id = Objects.requireNonNull(id, "id");
         if (imageContent == null) {
             this.imageContent = null;
@@ -60,7 +62,7 @@ public class GuidePageTexture {
         }
     }
 
-    public ResourceLocation getId() {
+    public Identifier getId() {
         return id;
     }
 
@@ -68,7 +70,7 @@ public class GuidePageTexture {
         return size;
     }
 
-    public static GuidePageTexture load(ResourceLocation id, byte[] imageContent) {
+    public static GuidePageTexture load(Identifier id, byte[] imageContent) {
         try {
             return new GuidePageTexture(id, imageContent);
         } catch (Exception e) {
@@ -77,26 +79,29 @@ public class GuidePageTexture {
         }
     }
 
-    public AbstractTexture use() {
-        return usedTextures.computeIfAbsent(this, guidePageTexture -> {
-            if (guidePageTexture.imageContent == null) {
-                return MissingTextureAtlasSprite.getTexture();
-            }
+    public Identifier use() {
+        if (imageContent == null) {
+            return MissingTextureAtlasSprite.getLocation();
+        }
 
+        return usedTextures.computeIfAbsent(id, ignored -> {
             try {
-                var nativeImage = NativeImage.read(guidePageTexture.imageContent);
-                return new DynamicTexture(nativeImage);
+                var nativeImage = NativeImage.read(imageContent);
+                var textureId = GuideME.makeId("guidepage/" + id.getNamespace() + "/" + id.getPath());
+                var texture = new DynamicTexture(textureId::toString, nativeImage);
+                Minecraft.getInstance().getTextureManager().register(textureId, texture);
+                return textureId;
             } catch (IOException e) {
-                LOG.error("Failed to read image {}: {}", guidePageTexture.id, e.toString());
-                return MissingTextureAtlasSprite.getTexture();
+                LOG.error("Failed to read image {}: {}", id, e.toString());
+                return MissingTextureAtlasSprite.getLocation();
             }
         });
     }
 
     public static void releaseUsedTextures() {
-        for (DynamicTexture texture : usedTextures.values()) {
-            if (texture != MissingTextureAtlasSprite.getTexture()) {
-                texture.close();
+        for (var textureId : usedTextures.values()) {
+            if (!textureId.equals(MissingTextureAtlasSprite.getLocation())) {
+                Minecraft.getInstance().getTextureManager().release(textureId);
             }
         }
         usedTextures.clear();

@@ -24,18 +24,19 @@ import guideme.layout.MinecraftFontMetrics;
 import guideme.render.GuiAssets;
 import guideme.render.GuidePageTexture;
 import guideme.render.RenderContext;
-import guideme.scene.GuidebookLevelRenderer;
 import guideme.style.TextAlignment;
 import guideme.style.TextStyle;
 import guideme.ui.GuideUiHost;
 import guideme.ui.UiPoint;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -158,11 +159,11 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
     }
 
     @Override
-    protected boolean documentClicked(UiPoint documentPoint, int button) {
-        if (button == 3) {
+    protected boolean documentClicked(UiPoint documentPoint, MouseButtonInfo button) {
+        if (button.button() == GLFW.GLFW_MOUSE_BUTTON_4) {
             GuideNavigation.navigateBack(guide);
             return true;
-        } else if (button == 4) {
+        } else if (button.button() == GLFW.GLFW_MOUSE_BUTTON_5) {
             GuideNavigation.navigateForward(guide);
             return true;
         }
@@ -198,10 +199,9 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
     }
 
     @Override
-    public void scaledRender(GuiGraphics guiGraphics, RenderContext context, int mouseX, int mouseY,
+    public void scaledExtractRenderState(GuiGraphicsExtractor guiGraphics, RenderContext context, int mouseX,
+            int mouseY,
             float partialTick) {
-        renderBlurredBackground(partialTick);
-
         context.fillIcon(screenRect, GuiAssets.GUIDE_BACKGROUND, SymbolicColor.GUIDE_SCREEN_BACKGROUND);
 
         var documentRect = getDocumentRect();
@@ -209,9 +209,7 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
 
         renderDocument(context);
 
-        var poseStack = guiGraphics.pose();
-        poseStack.pushPose();
-        poseStack.translate(0, 0, 200);
+        guiGraphics.nextStratum();
 
         renderTitle(documentRect, context);
 
@@ -219,9 +217,7 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
             renderFooter(documentRect, context);
         }
 
-        super.scaledRender(guiGraphics, context, mouseX, mouseY, partialTick);
-
-        poseStack.popPose();
+        super.scaledExtractRenderState(guiGraphics, context, mouseX, mouseY, partialTick);
 
         renderDocumentTooltip(guiGraphics, mouseX, mouseY, partialTick);
     }
@@ -240,9 +236,7 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
             paragraph.setStyle(TextStyle.builder().alignment(TextAlignment.RIGHT).build());
             var layoutContext = new LayoutContext(new MinecraftFontMetrics());
             paragraph.layout(layoutContext, documentRect.x(), documentRect.bottom(), documentRect.width());
-            var buffers = context.beginBatch();
-            paragraph.renderBatch(context, buffers);
-            context.endBatch(buffers);
+            paragraph.render(context);
         }
     }
 
@@ -289,15 +283,8 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
         return null;
     }
 
-    @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Stub this out otherwise vanilla renders a background on top of our content
-    }
-
     private void renderTitle(LytRect documentRect, RenderContext context) {
-        var buffers = context.beginBatch();
-        pageTitle.renderBatch(context, buffers);
-        context.endBatch(buffers);
+        pageTitle.render(context);
         var separatorRect = new LytRect(
                 screenRect.x(),
                 documentRect.y() - 1,
@@ -308,7 +295,7 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
     }
 
     @Override
-    public void navigateTo(ResourceLocation pageId) {
+    public void navigateTo(Identifier pageId) {
         navigateTo(PageAnchor.page(pageId));
     }
 
@@ -332,9 +319,8 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
         updateDocumentLayout();
     }
 
-    private void loadPage(ResourceLocation pageId) {
+    private void loadPage(Identifier pageId) {
         GuidePageTexture.releaseUsedTextures();
-        GuidebookLevelRenderer.freeMeshCaches();
         var page = guide.getParsedPage(pageId);
 
         if (page == null) {
@@ -367,7 +353,7 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
         return List.of();
     }
 
-    private ParsedGuidePage buildNotFoundPage(ResourceLocation pageId) {
+    private ParsedGuidePage buildNotFoundPage(Identifier pageId) {
         String pageSource = "# Page not Found\n" +
                 "\n" +
                 "Page \"" + pageId + "\" could not be found.";
@@ -383,7 +369,6 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
     public void removed() {
         super.removed();
         GuidePageTexture.releaseUsedTextures();
-        GuidebookLevelRenderer.freeMeshCaches();
     }
 
     /**
@@ -429,7 +414,7 @@ public class GuideScreen extends DocumentScreen implements GuideUiHost {
         return guide;
     }
 
-    public ResourceLocation getCurrentPageId() {
+    public Identifier getCurrentPageId() {
         return currentPage.id();
     }
 

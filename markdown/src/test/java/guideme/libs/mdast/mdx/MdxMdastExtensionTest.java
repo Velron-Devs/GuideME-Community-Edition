@@ -1,16 +1,39 @@
 package guideme.libs.mdast.mdx;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.gson.JsonObject;
 import guideme.libs.mdast.AbstractMdAstTest;
 import guideme.libs.mdast.MdAst;
 import guideme.libs.mdast.MdastOptions;
+import guideme.libs.mdast.mdx.model.MdxJsxAttribute;
+import guideme.libs.mdast.mdx.model.MdxJsxFlowElement;
+import guideme.libs.mdast.model.MdAstNode;
 import guideme.libs.mdast.model.MdAstRoot;
 import guideme.libs.mdx.MdxSyntax;
 import org.junit.jupiter.api.Test;
 
 public class MdxMdastExtensionTest extends AbstractMdAstTest {
+
+    /**
+     * Gson leaves null values out, which is how an attribute without a value is written.
+     */
+    @Test
+    void shouldReadBackAttributeWithoutValue() throws Exception {
+        var json = GSON.fromJson(toJson(fromMdx("<a b c=\"d\" e={1} />")), JsonObject.class);
+        var attributes = json.getAsJsonArray("children").get(0).getAsJsonObject().getAsJsonArray("attributes");
+        attributes.get(0).getAsJsonObject().remove("value");
+
+        var element = (MdxJsxFlowElement) ((MdAstRoot) MdAstNode.fromJson(json)).children().get(0);
+        var first = (MdxJsxAttribute) element.attributes().get(0);
+        assertEquals("b", first.name);
+        assertFalse(first.hasStringValue());
+        assertFalse(first.hasExpressionValue());
+        assertEquals("d", ((MdxJsxAttribute) element.attributes().get(1)).getStringValue());
+        assertEquals("1", ((MdxJsxAttribute) element.attributes().get(2)).getExpressionValue());
+    }
 
     @Test
     void shouldSupportFlowJsxAgnostic() {

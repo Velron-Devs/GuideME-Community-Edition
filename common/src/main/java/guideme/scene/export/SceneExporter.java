@@ -1,11 +1,18 @@
 package guideme.scene.export;
 
 import com.google.flatbuffers.FlatBufferBuilder;
+import com.mojang.blaze3d.ProjectionType;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.Std140Builder;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
-import com.mojang.blaze3d.vertex.VertexSorting;
+import guideme.extensions.ExtensionCollection;
 import guideme.flatbuffers.scene.ExpAnimatedTexturePart;
 import guideme.flatbuffers.scene.ExpAnimatedTexturePartFrame;
 import guideme.flatbuffers.scene.ExpCameraSettings;
@@ -16,16 +23,22 @@ import guideme.flatbuffers.scene.ExpMesh;
 import guideme.flatbuffers.scene.ExpPrimitiveType;
 import guideme.flatbuffers.scene.ExpSampler;
 import guideme.flatbuffers.scene.ExpScene;
+import guideme.flatbuffers.scene.ExpShaderInfo;
+import guideme.flatbuffers.scene.ExpShaderLighting;
 import guideme.flatbuffers.scene.ExpTransparency;
 import guideme.flatbuffers.scene.ExpVertexElementType;
 import guideme.flatbuffers.scene.ExpVertexElementUsage;
 import guideme.flatbuffers.scene.ExpVertexFormat;
 import guideme.flatbuffers.scene.ExpVertexFormatElement;
 import guideme.internal.siteexport.CacheBusting;
+import guideme.internal.util.Platform;
 import guideme.scene.CameraSettings;
 import guideme.scene.GuidebookLevelRenderer;
 import guideme.scene.GuidebookScene;
+import guideme.scene.level.GuidebookLevel;
 import guideme.siteexport.ResourceExporter;
+import guideme.siteexport.SceneShaderInfo;
+import guideme.siteexport.SceneShaderInfoProvider;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -34,6 +47,7 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,10 +55,16 @@ import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.zip.GZIPOutputStream;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.state.GameRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
+import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,8 +77,15 @@ public class SceneExporter {
 
     private final ResourceExporter resourceExporter;
 
+    private final ExtensionCollection extensions;
+
     public SceneExporter(ResourceExporter resourceExporter) {
+        this(resourceExporter, ExtensionCollection.empty());
+    }
+
+    public SceneExporter(ResourceExporter resourceExporter, ExtensionCollection extensions) {
         this.resourceExporter = resourceExporter;
+        this.extensions = extensions;
     }
 
     public static boolean isAnimated(GuidebookScene scene) {
@@ -69,45 +96,76 @@ public class SceneExporter {
 
     private static Set<TextureAtlasSprite> getSprites(GuidebookScene scene) {
         var level = scene.getLevel();
-        var bufferSource = new MeshBuildingBufferSource();
-        GuidebookLevelRenderer.getInstance().renderContent(level, bufferSource);
+        var meshes = renderToMeshes(level);
 
-        return bufferSource.getMeshes().stream()
+        return meshes.stream()
                 .flatMap(Mesh::getSprites)
                 .collect(Collectors.toSet());
+    }
+
+    private static List<Mesh> renderToMeshes(GuidebookLevel level) {
+        try (var bufferSource = new MeshBuildingBufferSource()) {
+            var submitStorage = new SubmitNodeStorage();
+            var gameRenderState = new GameRenderState();
+            var featureRenderDispatcher = new FeatureRenderDispatcher(
+                    submitStorage,
+                    Minecraft.getInstance().getModelManager(),
+                    bufferSource,
+                    Minecraft.getInstance().getAtlasManager(),
+                    Minecraft.getInstance().renderBuffers().outlineBufferSource(),
+                    Minecraft.getInstance().renderBuffers().crumblingBufferSource(),
+                    Minecraft.getInstance().font,
+                    gameRenderState);
+            GuidebookLevelRenderer.getInstance().renderContent(level, bufferSource, featureRenderDispatcher,
+                    new PoseStack());
+            featureRenderDispatcher.renderAllFeatures();
+            return bufferSource.getMeshes();
+        }
     }
 
     public byte[] export(GuidebookScene scene) {
         var level = scene.getLevel();
 
-        var bufferSource = new MeshBuildingBufferSource();
+        var device = RenderSystem.getDevice();
 
-        // To avoid baking in the projection and camera, we need to reset these here
-        var modelViewStack = RenderSystem.getModelViewStack();
-        modelViewStack.pushMatrix();
-        modelViewStack.identity();
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.backupProjectionMatrix();
-        RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
+        List<Mesh> meshes;
+        try (var projectionMatrixBuffer = device.createBuffer(() -> "Projection matrix UBO",
+                GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, RenderSystem.PROJECTION_MATRIX_UBO_SIZE)) {
 
-        GuidebookLevelRenderer.getInstance().renderContent(level, bufferSource);
+            // To avoid baking in the projection and camera, we need to reset these here
+            // Write an identity matrix to the projection matrix buffer
+            try (var stack = MemoryStack.stackPush()) {
+                var buffer = Std140Builder.onStack(stack, RenderSystem.PROJECTION_MATRIX_UBO_SIZE)
+                        .putMat4f(new Matrix4f()).get();
+                RenderSystem.getDevice().createCommandEncoder().writeToBuffer(projectionMatrixBuffer.slice(), buffer);
+            }
+            var bufferSlice = projectionMatrixBuffer.slice(0, RenderSystem.PROJECTION_MATRIX_UBO_SIZE);
 
-        modelViewStack.popMatrix();
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.restoreProjectionMatrix();
+            var modelViewStack = RenderSystem.getModelViewStack();
+            modelViewStack.pushMatrix();
+            modelViewStack.identity();
+            RenderSystem.backupProjectionMatrix();
+            RenderSystem.setProjectionMatrix(bufferSlice, ProjectionType.ORTHOGRAPHIC);
+
+            meshes = renderToMeshes(level);
+
+            modelViewStack.popMatrix();
+            RenderSystem.restoreProjectionMatrix();
+        }
 
         // Concat all vertex buffers
         var builder = new FlatBufferBuilder(1024);
-        var meshes = bufferSource.getMeshes();
 
         int animatedTexturesOffset = writeAnimations(builder, meshes);
 
         var vertexFormats = writeVertexFormats(meshes, builder);
         var materials = writeMaterials(meshes, builder);
         var meshesOffset = writeMeshes(meshes, builder, vertexFormats, materials);
+        var shadersOffset = writeShaderInfos(meshes, builder);
 
         ExpScene.startExpScene(builder);
         ExpScene.addMeshes(builder, meshesOffset);
+        ExpScene.addShaders(builder, shadersOffset);
         var cameraOffset = createCameraModel(scene.getCameraSettings(), builder);
         ExpScene.addCamera(builder, cameraOffset);
         ExpScene.addAnimatedTextures(builder, animatedTexturesOffset);
@@ -155,7 +213,7 @@ public class SceneExporter {
                     animatedTexture.frameRowSize,
                     animatedTexture.frames);
             try (var interpFrames = interpResult.frames()) {
-                image = interpFrames.asByteArray();
+                image = Platform.exportAsPng(interpFrames);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -174,20 +232,20 @@ public class SceneExporter {
             framesOffset = builder.endVector();
         } else {
             try {
-                image = contents.originalImage.asByteArray();
+                image = Platform.exportAsPng(contents.originalImage);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
 
-            frameCount = animatedTexture.getUniqueFrames().count();
+            frameCount = animatedTexture.getUniqueFrames().size();
             frameRowSize = animatedTexture.frameRowSize;
 
             ExpAnimatedTexturePart.startFramesVector(builder, animatedTexture.frames.size());
             for (var frame : animatedTexture.frames) {
                 ExpAnimatedTexturePartFrame.createExpAnimatedTexturePartFrame(
                         builder,
-                        frame.index,
-                        frame.time);
+                        frame.index(),
+                        frame.time());
             }
             framesOffset = builder.endVector();
         }
@@ -248,18 +306,15 @@ public class SceneExporter {
 
             var element = elements.get(i);
             if (isRelevant(element)) {
-                var normalized = element.usage() == VertexFormatElement.Usage.NORMAL
-                        || element.usage() == VertexFormatElement.Usage.COLOR;
-
                 ExpVertexFormatElement.createExpVertexFormatElement(
                         builder,
                         element.index(),
                         mapType(element.type()),
-                        mapUsage(element.usage()),
+                        mapUsage(element),
                         element.count(),
                         offset,
                         element.byteSize(),
-                        normalized);
+                        element.normalized());
             }
         }
         var elementsOffset = builder.endVector();
@@ -273,7 +328,7 @@ public class SceneExporter {
     }
 
     private static boolean isRelevant(VertexFormatElement element) {
-        return element.usage() != VertexFormatElement.Usage.GENERIC;
+        return mapUsage(element) >= 0;
     }
 
     private Map<RenderType, Integer> writeMaterials(List<Mesh> meshes, FlatBufferBuilder builder) {
@@ -288,31 +343,31 @@ public class SceneExporter {
 
     private int writeMaterial(RenderType type, FlatBufferBuilder builder) {
 
-        var state = ((RenderType.CompositeRenderType) type).state();
+        var renderSetup = type.state;
 
-        var shaderNameOffset = 0;
-        if (state.shaderState.shader.isPresent()) {
-            shaderNameOffset = builder.createSharedString(state.shaderState.shader.get().get().getName());
-        }
+        var pipeline = renderSetup.pipeline;
+
+        var shaderNameOffset = builder.createSharedString(pipeline.getLocation().toString());
 
         var nameOffset = builder.createSharedString(type.name);
 
-        var disableCulling = state.cullState == RenderStateShard.NO_CULL;
+        var disableCulling = !pipeline.isCull();
 
         // Handle transparency
-        var transparencyState = state.transparencyState;
+        var transparencyState = pipeline.getColorTargetState().blendFunction().orElse(null);
         int transparency;
-        if (transparencyState == RenderStateShard.NO_TRANSPARENCY) {
+        if (transparencyState == null) {
             transparency = ExpTransparency.DISABLED;
-        } else if (transparencyState == RenderStateShard.ADDITIVE_TRANSPARENCY) {
+        } else if (transparencyState.equals(BlendFunction.ADDITIVE)) {
             transparency = ExpTransparency.ADDITIVE;
-        } else if (transparencyState == RenderStateShard.LIGHTNING_TRANSPARENCY) {
+        } else if (transparencyState.equals(BlendFunction.LIGHTNING)) {
             transparency = ExpTransparency.LIGHTNING;
-        } else if (transparencyState == RenderStateShard.GLINT_TRANSPARENCY) {
+        } else if (transparencyState.equals(BlendFunction.GLINT)) {
             transparency = ExpTransparency.GLINT;
-        } else if (transparencyState == RenderStateShard.CRUMBLING_TRANSPARENCY) {
+        } else if (transparencyState
+                .equals(RenderPipelines.CRUMBLING.getColorTargetState().blendFunction().orElse(null))) {
             transparency = ExpTransparency.CRUMBLING;
-        } else if (transparencyState == RenderStateShard.TRANSLUCENT_TRANSPARENCY) {
+        } else if (transparencyState.equals(BlendFunction.TRANSLUCENT)) {
             transparency = ExpTransparency.TRANSLUCENT;
         } else {
             LOG.warn("Cannot handle transparency state {} of render type {}", transparencyState, type);
@@ -321,23 +376,24 @@ public class SceneExporter {
 
         // Handle depth-testing
         int depthTest;
-        var depthTestShard = state.depthTestState;
-        if (depthTestShard == RenderStateShard.NO_DEPTH_TEST) {
+        var depthStencilState = pipeline.getDepthStencilState();
+        CompareOp compareOp;
+        if (depthStencilState == null || (compareOp = depthStencilState.depthTest()) == CompareOp.ALWAYS_PASS) {
             depthTest = ExpDepthTest.DISABLED;
-        } else if (depthTestShard == RenderStateShard.EQUAL_DEPTH_TEST) {
+        } else if (compareOp == CompareOp.EQUAL) {
             depthTest = ExpDepthTest.EQUAL;
-        } else if (depthTestShard == RenderStateShard.LEQUAL_DEPTH_TEST) {
+        } else if (compareOp == CompareOp.LESS_THAN_OR_EQUAL) {
             depthTest = ExpDepthTest.LEQUAL;
-        } else if (depthTestShard == RenderStateShard.GREATER_DEPTH_TEST) {
+        } else if (compareOp == CompareOp.GREATER_THAN) {
             depthTest = ExpDepthTest.GREATER;
         } else {
-            LOG.warn("Cannot handle depth-test state {} of render type {}", depthTestShard, type);
+            LOG.warn("Cannot handle depth-test op {} of render type {}", compareOp, type);
             depthTest = ExpDepthTest.DISABLED;
         }
 
         var samplersOffset = 0;
         var samplers = RenderTypeIntrospection.getSamplers(type);
-        if (samplers.size() > 0) {
+        if (!samplers.isEmpty()) {
             var sampler = samplers.get(0);
 
             var texturePath = resourceExporter.exportTexture(sampler.texture());
@@ -360,26 +416,71 @@ public class SceneExporter {
 
     }
 
+    /**
+     * Writes a description of each shader pipeline used by the meshes' materials. Materials reference these by their
+     * shader name.
+     */
+    private int writeShaderInfos(List<Mesh> meshes, FlatBufferBuilder builder) {
+        var pipelines = new LinkedHashMap<Identifier, RenderPipeline>();
+        for (var mesh : meshes) {
+            var pipeline = mesh.renderType().state.pipeline;
+            pipelines.putIfAbsent(pipeline.getLocation(), pipeline);
+        }
+
+        var shaderInfos = new IntArrayList(pipelines.size());
+        for (var entry : pipelines.entrySet()) {
+            var shaderInfo = getShaderInfo(entry.getValue());
+            var lighting = switch (shaderInfo.lighting()) {
+                case LIGHTMAP -> ExpShaderLighting.LIGHTMAP;
+                case DIFFUSE -> ExpShaderLighting.DIFFUSE;
+                case NONE -> ExpShaderLighting.NONE;
+            };
+            shaderInfos.add(ExpShaderInfo.createExpShaderInfo(
+                    builder,
+                    builder.createSharedString(entry.getKey().toString()),
+                    lighting,
+                    shaderInfo.alphaTest(),
+                    shaderInfo.vertexColor(),
+                    shaderInfo.textured()));
+        }
+
+        return ExpScene.createShadersVector(builder, shaderInfos.toIntArray());
+    }
+
+    private SceneShaderInfo getShaderInfo(RenderPipeline pipeline) {
+        for (var provider : extensions.get(SceneShaderInfoProvider.EXTENSION_POINT)) {
+            var shaderInfo = provider.getShaderInfo(pipeline);
+            if (shaderInfo != null) {
+                return shaderInfo;
+            }
+        }
+        return SceneShaderInfo.fromPipeline(pipeline);
+    }
+
     private static int mapMode(VertexFormat.Mode mode) {
         return switch (mode) {
             case LINES -> ExpPrimitiveType.LINES;
-            case LINE_STRIP -> ExpPrimitiveType.LINE_STRIP;
             case DEBUG_LINES -> ExpPrimitiveType.DEBUG_LINES;
             case DEBUG_LINE_STRIP -> ExpPrimitiveType.DEBUG_LINE_STRIP;
+            case POINTS -> ExpPrimitiveType.POINTS;
             case QUADS, TRIANGLES -> ExpPrimitiveType.TRIANGLES;
             case TRIANGLE_STRIP -> ExpPrimitiveType.TRIANGLE_STRIP;
             case TRIANGLE_FAN -> ExpPrimitiveType.TRIANGLE_FAN;
         };
     }
 
-    private static int mapUsage(VertexFormatElement.Usage usage) {
-        return switch (usage) {
-            case POSITION -> ExpVertexElementUsage.POSITION;
-            case NORMAL -> ExpVertexElementUsage.NORMAL;
-            case COLOR -> ExpVertexElementUsage.COLOR;
-            case UV -> ExpVertexElementUsage.UV;
-            case GENERIC -> throw new IllegalStateException("Should have been skipped");
-        };
+    private static int mapUsage(VertexFormatElement element) {
+        if (element == VertexFormatElement.POSITION) {
+            return ExpVertexElementUsage.POSITION;
+        } else if (element == VertexFormatElement.COLOR) {
+            return ExpVertexElementUsage.COLOR;
+        } else if (element == VertexFormatElement.UV) {
+            return ExpVertexElementUsage.UV;
+        } else if (element == VertexFormatElement.NORMAL) {
+            return ExpVertexElementUsage.NORMAL;
+        } else {
+            return -1;
+        }
     }
 
     private static int mapType(VertexFormatElement.Type type) {

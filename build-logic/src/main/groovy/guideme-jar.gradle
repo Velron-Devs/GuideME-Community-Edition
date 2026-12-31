@@ -50,6 +50,10 @@ tasks.named('shadowJar') {
     from(rootProject.file('markdown/LICENSE')) {
         rename { 'LICENSE_guideme-markdown' }
     }
+    // What a guide exported as a website needs (StaticSiteGenerator).
+    from(rootProject.file('web/dist')) {
+        into 'guideme/internal/web/default-assets'
+    }
     exclude 'META-INF/maven/**'
     // Every library brings some; Lucene finds its parts through them.
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
@@ -64,9 +68,8 @@ tasks.named('shadowJar') {
     ].each { from, to -> relocate(from, "guideme.internal.shaded.${to}") }
 }
 
-// 3. shrinkJar: ProGuard takes out what GuideME does not use of them. On
-//    NeoForge this is the mod's jar; Fabric still has to remap it, and says
-//    where to put it with shrunkJar. Every public class of GuideME's own
+// 3. shrinkJar: ProGuard takes out what GuideME does not use of them. This
+//    is the mod's jar. Every public class of GuideME's own
 //    packages is kept: the list is made here, since the libraries are under
 //    guideme.* too by now.
 def proguardConfig = tasks.register('generateProguardConfig') {
@@ -91,6 +94,11 @@ def proguardConfig = tasks.register('generateProguardConfig') {
     }
 }
 
+def javaClasses = tasks.register('javaClassesJar', JavaClassesJar) {
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    output = layout.buildDirectory.file('generated/java-classes.jar')
+}
+
 def shrunkJar = objects.fileProperty()
         .convention(layout.buildDirectory.file("libs/${base.archivesName.get()}-${version}.jar"))
 ext.shrunkJar = shrunkJar
@@ -103,19 +111,21 @@ def shrinkJar = tasks.register('shrinkJar', JavaExec) {
 
     def input = tasks.named('shadowJar').flatMap { it.archiveFile }
     def libraries = objects.fileCollection().from(configurations.compileClasspath)
-    def jdk = javaLauncher.map { it.metadata.installationPath }
     inputs.file(input)
     inputs.files(libraries).withNormalizer(ClasspathNormalizer)
     inputs.files(proguardConfig)
+    inputs.files(javaClasses).withNormalizer(ClasspathNormalizer)
     outputs.file(shrunkJar)
     def config = proguardConfig.map { it.outputs.files.singleFile }
+    def javaJar = javaClasses.flatMap { it.output }
     def output = shrunkJar
     argumentProviders.add({
         def quoted = { "'${it}'".toString() }
         ['-include', quoted(config.get()),
          '-injars', quoted(input.get().asFile),
          '-outjars', quoted(output.get().asFile),
-         '-libraryjars', quoted(new File(jdk.get().asFile, 'jmods')),
+         '-libraryjars', quoted(javaJar.get().asFile),
          *libraries.files.findAll { it.exists() }.collectMany { ['-libraryjars', quoted(it)] }]
     } as CommandLineArgumentProvider)
+    doLast { UnusedServices.removeFrom(output.get().asFile) }
 }

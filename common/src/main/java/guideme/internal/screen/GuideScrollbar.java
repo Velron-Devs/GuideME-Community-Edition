@@ -1,17 +1,13 @@
 package guideme.internal.screen;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.gui.GuiGraphics;
+import guideme.color.Colors;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import org.joml.Vector3f;
 
 public class GuideScrollbar extends AbstractWidget {
     private static final int WIDTH = 8;
@@ -32,7 +28,7 @@ public class GuideScrollbar extends AbstractWidget {
     }
 
     @Override
-    public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         if (!visible) {
             return;
         }
@@ -48,23 +44,14 @@ public class GuideScrollbar extends AbstractWidget {
         int top = getY() + getThumbTop();
         int bottom = top + thumbHeight;
 
-        var pose = guiGraphics.pose().last().pose();
-        var min = new Vector3f();
-        pose.transformPosition(left, top, 0, min);
-        var max = new Vector3f();
-        pose.transformPosition(right, bottom, 0, max);
-
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        builder.addVertex(min.x, max.y, 0.0f).setColor(128, 128, 128, 255);
-        builder.addVertex(max.x, max.y, 0.0f).setColor(128, 128, 128, 255);
-        builder.addVertex(max.x, min.y, 0.0f).setColor(128, 128, 128, 255);
-        builder.addVertex(min.x, min.y, 0.0f).setColor(128, 128, 128, 255);
-        builder.addVertex(min.x, max.y - 1, 0.0f).setColor(192, 192, 192, 255);
-        builder.addVertex(max.x - 1, max.y - 1, 0.0f).setColor(192, 192, 192, 255);
-        builder.addVertex(max.x - 1, min.y, 0.0f).setColor(192, 192, 192, 255);
-        builder.addVertex(min.x, min.y, 0.0f).setColor(192, 192, 192, 255);
-        BufferUploader.drawWithShader(builder.buildOrThrow());
+        guiGraphics.fill(
+                RenderPipelines.GUI,
+                left, top, right, bottom,
+                Colors.rgb(128, 128, 128));
+        guiGraphics.fill(
+                RenderPipelines.GUI,
+                left, top, right - 1, bottom - 1,
+                Colors.rgb(192, 192, 192));
     }
 
     /**
@@ -85,20 +72,20 @@ public class GuideScrollbar extends AbstractWidget {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (!this.visible || button != 0) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (!this.visible || event.button() != 0) {
             return false;
         }
 
         var thumbTop = getY() + getThumbTop();
         var thumbBottom = thumbTop + getThumbHeight();
 
-        boolean thumbHit = mouseX >= getX()
-                && mouseX <= getX() + WIDTH
-                && mouseY >= thumbTop
-                && mouseY < thumbBottom;
+        boolean thumbHit = event.x() >= getX()
+                && event.x() <= getX() + WIDTH
+                && event.y() >= thumbTop
+                && event.y() < thumbBottom;
         if (thumbHit) {
-            this.thumbHeldAt = mouseY - thumbTop;
+            this.thumbHeldAt = event.y() - thumbTop;
             return true;
         } else {
             this.thumbHeldAt = null;
@@ -107,20 +94,20 @@ public class GuideScrollbar extends AbstractWidget {
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button != 0) {
-            return super.mouseReleased(mouseX, mouseY, button);
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() != 0) {
+            return super.mouseReleased(event);
         }
 
         this.thumbHeldAt = null;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (this.visible && this.thumbHeldAt != null) {
 
-            var thumbY = (int) Math.round(mouseY - getY() - thumbHeldAt);
+            var thumbY = (int) Math.round(event.y() - getY() - thumbHeldAt);
             var maxThumbY = height - getThumbHeight();
             var scrollAmount = (int) Math.round(thumbY / (double) maxThumbY * getMaxScrollAmount());
             setScrollAmount(scrollAmount);

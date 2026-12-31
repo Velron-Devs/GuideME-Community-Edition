@@ -46,3 +46,6 @@ replay_pid*
 
 # Local notes and tools
 /.lib/
+
+# The libraries of web/, from npm ci
+web/node_modules/

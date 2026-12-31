@@ -1,8 +1,5 @@
 package guideme.internal;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonElement;
-import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import guideme.Guide;
 import guideme.color.SymbolicColorResolver;
@@ -17,7 +14,8 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.resources.metadata.language.LanguageMetadataSection;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
@@ -27,14 +25,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class GuideReloadListener extends SimplePreparableReloadListener<GuideReloadListener.Result> {
-    private static final Logger LOG = LoggerFactory.getLogger(GuideReloadListener.class);
+    public static final Identifier ID = GuideME.makeId("guides");
 
-    private static final Gson GSON = new Gson();
+    private static final Logger LOG = LoggerFactory.getLogger(GuideReloadListener.class);
 
     @Override
     protected Result prepare(ResourceManager resourceManager, ProfilerFiller profiler) {
         profiler.startTick();
-        var guidePages = new IdentityHashMap<ResourceLocation, Map<ResourceLocation, ParsedGuidePage>>();
+        var guidePages = new IdentityHashMap<Identifier, Map<Identifier, ParsedGuidePage>>();
 
         String language = LangUtil.getCurrentLanguage();
         if (GuideMEClient.instance().isIgnoreTranslatedGuides()) {
@@ -104,22 +102,17 @@ public class GuideReloadListener extends SimplePreparableReloadListener<GuideRel
         return "GuideME Reload Listener";
     }
 
-    private static Map<ResourceLocation, MutableGuide> loadDataDrivenGuides(ResourceManager resourceManager) {
-        var dataDrivenGuideJsons = new HashMap<ResourceLocation, JsonElement>();
-        SimpleJsonResourceReloadListener.scanDirectory(resourceManager, "guideme_guides", GSON, dataDrivenGuideJsons);
+    private static Map<Identifier, MutableGuide> loadDataDrivenGuides(ResourceManager resourceManager) {
+        var dataDrivenGuideJsons = new HashMap<Identifier, DataDrivenGuide>();
+        var guideJsonIds = new FileToIdConverter("guideme_guides", ".json");
+        SimpleJsonResourceReloadListener.scanDirectory(resourceManager, guideJsonIds, JsonOps.INSTANCE,
+                DataDrivenGuide.CODEC, dataDrivenGuideJsons);
 
         // Load the data driven guides
-        Map<ResourceLocation, MutableGuide> dataDrivenGuides = new HashMap<>();
+        Map<Identifier, MutableGuide> dataDrivenGuides = new HashMap<>();
         for (var entry : dataDrivenGuideJsons.entrySet()) {
             var guideId = entry.getKey();
-
-            var result = DataDrivenGuide.CODEC.parse(JsonOps.INSTANCE, entry.getValue());
-            if (result instanceof DataResult.Error<?> error) {
-                LOG.error("Failed to load data driven guide {}: {}", guideId, error.message());
-                continue;
-            }
-
-            var guideSpec = result.getOrThrow();
+            var guideSpec = entry.getValue();
 
             var builder = Guide.builder(guideId)
                     .register(false)
@@ -137,17 +130,17 @@ public class GuideReloadListener extends SimplePreparableReloadListener<GuideRel
         return dataDrivenGuides;
     }
 
-    private static Map<ResourceLocation, ParsedGuidePage> loadPages(ResourceManager resourceManager,
+    private static Map<Identifier, ParsedGuidePage> loadPages(ResourceManager resourceManager,
             String contentRoot,
             String defaultLanguage,
             @Nullable String currentLanguage,
             Set<String> languages) {
-        var pagesForGuide = new HashMap<ResourceLocation, ParsedGuidePage>();
+        var pagesForGuide = new HashMap<Identifier, ParsedGuidePage>();
 
         var resources = resourceManager.listResources(contentRoot, location -> location.getPath().endsWith(".md"));
 
         for (var entry : resources.entrySet()) {
-            var pageId = ResourceLocation.fromNamespaceAndPath(
+            var pageId = Identifier.fromNamespaceAndPath(
                     entry.getKey().getNamespace(),
                     entry.getKey().getPath().substring((contentRoot + "/").length()));
             var resource = entry.getValue();
@@ -180,7 +173,7 @@ public class GuideReloadListener extends SimplePreparableReloadListener<GuideRel
     }
 
     protected record Result(
-            Map<ResourceLocation, MutableGuide> dataDrivenGuides,
-            Map<ResourceLocation, Map<ResourceLocation, ParsedGuidePage>> guidePages, Set<String> languages) {
+            Map<Identifier, MutableGuide> dataDrivenGuides,
+            Map<Identifier, Map<Identifier, ParsedGuidePage>> guidePages, Set<String> languages) {
     }
 }

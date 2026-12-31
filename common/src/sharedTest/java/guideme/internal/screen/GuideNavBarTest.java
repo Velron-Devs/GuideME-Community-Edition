@@ -15,10 +15,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.mojang.blaze3d.Blaze3D;
-import com.mojang.blaze3d.vertex.PoseStack;
 import guideme.Guide;
 import guideme.color.ColorValue;
 import guideme.document.LytRect;
+import guideme.internal.util.Lazy;
 import guideme.layout.MinecraftFontMetrics;
 import guideme.navigation.NavigationNode;
 import guideme.navigation.NavigationTree;
@@ -30,13 +30,15 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.sounds.SoundManager;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3x2fStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -87,7 +89,7 @@ class GuideNavBarTest {
             assertThat(fixture.titles()).containsExactly("R");
             fixture.clickIndicator("R");
             assertThat(fixture.titles()).containsExactly("R", "C");
-            verify(fixture.screen, times(2)).navigateTo(any(ResourceLocation.class));
+            verify(fixture.screen, times(2)).navigateTo(any(Identifier.class));
         }
     }
 
@@ -113,7 +115,7 @@ class GuideNavBarTest {
             fixture.clickIndicator("R");
             assertThat(fixture.titles()).containsExactly("R", "C", "G", "O");
             assertThat(fixture.text("O").y()).isEqualTo(30);
-            verify(fixture.screen, never()).navigateTo(any(ResourceLocation.class));
+            verify(fixture.screen, never()).navigateTo(any(Identifier.class));
         }
     }
 
@@ -256,8 +258,8 @@ class GuideNavBarTest {
 
     private static NavigationNode node(String title, boolean hasIcon, @Nullable Integer maxDepth,
             NavigationNode... children) {
-        return new NavigationNode(ResourceLocation.fromNamespaceAndPath("testmod", title.toLowerCase(Locale.ROOT)),
-                title, ItemStack.EMPTY, hasIcon ? () -> new ItemStack(Items.STONE) : () -> ItemStack.EMPTY,
+        return new NavigationNode(Identifier.fromNamespaceAndPath("testmod", title.toLowerCase(Locale.ROOT)),
+                title, null, hasIcon ? Lazy.of(() -> ItemStack.EMPTY) : null,
                 List.of(children), 0, true, maxDepth);
     }
 
@@ -275,7 +277,7 @@ class GuideNavBarTest {
      */
     private static class NavBarFixture implements AutoCloseable {
         private final GuideScreen screen = mock(GuideScreen.class);
-        private final GuiGraphics graphics = mock(GuiGraphics.class);
+        private final GuiGraphicsExtractor graphics = mock(GuiGraphicsExtractor.class);
         private final List<TextDraw> textDraws = new ArrayList<>();
         private final List<IconDraw> iconDraws = new ArrayList<>();
         private final List<IndicatorDraw> indicatorDraws = new ArrayList<>();
@@ -290,7 +292,7 @@ class GuideNavBarTest {
             this(nodes, null);
         }
 
-        private NavBarFixture(List<NavigationNode> nodes, @Nullable ResourceLocation currentPageId) {
+        private NavBarFixture(List<NavigationNode> nodes, @Nullable Identifier currentPageId) {
             var client = mock(Minecraft.class);
             when(client.getSoundManager()).thenReturn(mock(SoundManager.class));
             minecraft = mockStatic(Minecraft.class);
@@ -306,7 +308,7 @@ class GuideNavBarTest {
                 doAnswer(call -> {
                     textDraws.add(new TextDraw(call.getArgument(0), call.getArgument(2), call.getArgument(3)));
                     return null;
-                }).when(context).renderTextInBatch(anyString(), any(), anyFloat(), anyFloat(), any());
+                }).when(context).renderText(anyString(), any(), anyFloat(), anyFloat());
                 doAnswer(call -> {
                     iconDraws.add(new IconDraw(call.getArgument(1), call.getArgument(2)));
                     return null;
@@ -327,7 +329,7 @@ class GuideNavBarTest {
             when(screen.getGuide()).thenReturn(guide);
             when(screen.getCurrentPageId()).thenReturn(currentPageId);
             screen.height = 400;
-            when(graphics.pose()).thenReturn(new PoseStack());
+            when(graphics.pose()).thenReturn(new Matrix3x2fStack(16));
             navBar = new GuideNavBar(screen);
             navBar.setPinned(true);
             render(-1, -1);
@@ -338,7 +340,7 @@ class GuideNavBarTest {
             iconDraws.clear();
             indicatorDraws.clear();
             filledRects.clear();
-            navBar.renderWidget(graphics, mouseX, mouseY, 0);
+            navBar.extractWidgetRenderState(graphics, mouseX, mouseY, 0);
         }
 
         private List<String> titles() {
@@ -384,7 +386,7 @@ class GuideNavBarTest {
         }
 
         private void leftClick(double x, double y) {
-            navBar.onClick(x, y);
+            navBar.onClick(new MouseButtonEvent(x, y, new MouseButtonInfo(0, 0)), false);
         }
 
         @Override

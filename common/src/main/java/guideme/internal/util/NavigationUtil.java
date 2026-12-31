@@ -8,6 +8,8 @@ import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,16 +19,15 @@ public final class NavigationUtil {
     private NavigationUtil() {
     }
 
-    public record NavIcon(ItemStack icon, Supplier<ItemStack> iconFactory) {
+    public record NavIcon(ItemStackTemplate icon, Supplier<ItemStack> iconFactory) {
     }
 
+    @Nullable
     public static NavIcon createNavigationIcon(ParsedGuidePage page) {
         var navigation = page.getFrontmatter().navigationEntry();
 
-        var icon = ItemStack.EMPTY;
-        Supplier<ItemStack> iconFactory = () -> ItemStack.EMPTY;
         if (navigation != null && navigation.iconItemId() != null) {
-            var iconItem = BuiltInRegistries.ITEM.getHolder(navigation.iconItemId()).orElse(null);
+            var iconItem = BuiltInRegistries.ITEM.get(navigation.iconItemId()).orElse(null);
             if (iconItem != null) {
                 if (navigation.iconComponents() != null) {
                     RegistryAccess registryAccess;
@@ -43,11 +44,13 @@ public final class NavigationUtil {
                                 .resultOrPartial(
                                         err -> LOG.error("Failed to deserialize component patch {} for icon {}: {}",
                                                 navigation.iconComponents(), navigation.iconItemId(), err));
-                        iconFactory = () -> new ItemStack(iconItem, 1, patch.orElse(DataComponentPatch.EMPTY));
-                        icon = iconFactory.get();
+                        Supplier<ItemStack> iconFactory = () -> new ItemStack(iconItem, 1,
+                                patch.orElse(DataComponentPatch.EMPTY));
+                        return new NavIcon(new ItemStackTemplate(iconItem, 1, patch.orElse(DataComponentPatch.EMPTY)),
+                                iconFactory);
                     } else {
                         // Try to deserialize the icon component without registry access
-                        iconFactory = () -> {
+                        Supplier<ItemStack> iconFactory = () -> {
                             var patch = DataComponentPatch.CODEC
                                     .parse(RegistryOps.create(JavaOps.INSTANCE, Platform.getClientRegistryAccess()),
                                             navigation.iconComponents())
@@ -58,19 +61,17 @@ public final class NavigationUtil {
                         };
                         var patch = DataComponentPatch.CODEC.parse(JavaOps.INSTANCE, navigation.iconComponents())
                                 .resultOrPartial();
-                        icon = new ItemStack(iconItem, 1, patch.orElse(DataComponentPatch.EMPTY));
+                        var icon = new ItemStackTemplate(iconItem, 1, patch.orElse(DataComponentPatch.EMPTY));
+                        return new NavIcon(icon, iconFactory);
                     }
                 } else {
-                    iconFactory = () -> new ItemStack(iconItem);
-                    icon = iconFactory.get();
+                    return new NavIcon(new ItemStackTemplate(iconItem.value()), () -> new ItemStack(iconItem));
                 }
-            }
-
-            if (icon.isEmpty()) {
+            } else {
                 LOG.error("Couldn't find icon {} for icon of page {}", navigation.iconItemId(), page);
             }
         }
 
-        return new NavIcon(icon, iconFactory);
+        return null;
     }
 }

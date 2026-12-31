@@ -10,11 +10,9 @@ import guideme.siteexport.ResourceExporter;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.renderer.MultiBufferSource;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 
 /**
  * A {@link GuideTooltip} that renders a {@link LytBlock} as the tooltip content.
@@ -36,7 +34,7 @@ public class ContentTooltip implements GuideTooltip {
         this.components = List.of(
                 new ClientTooltipComponent() {
                     @Override
-                    public int getHeight() {
+                    public int getHeight(Font font) {
                         return getLayoutBox().height();
                     }
 
@@ -46,29 +44,16 @@ public class ContentTooltip implements GuideTooltip {
                     }
 
                     @Override
-                    public void renderText(Font font, int x, int y, Matrix4f matrix,
-                            MultiBufferSource.BufferSource bufferSource) {
-                        getLayoutBox(); // Updates layout
-
-                        var guiGraphics = new GuiGraphics(Minecraft.getInstance(), bufferSource);
-                        var poseStack = guiGraphics.pose();
-                        poseStack.mulPose(matrix);
-                        poseStack.translate(x, y, 0);
-
-                        var ctx = new SimpleRenderContext(layoutViewport, guiGraphics);
-                        content.renderBatch(ctx, bufferSource);
-                    }
-
-                    @Override
-                    public void renderImage(Font font, int x, int y, GuiGraphics guiGraphics) {
+                    public void extractImage(Font font, int x, int y, int width, int height,
+                            GuiGraphicsExtractor guiGraphics) {
                         getLayoutBox(); // Updates layout
 
                         var pose = guiGraphics.pose();
-                        pose.pushPose();
-                        pose.translate(x, y, 0);
-                        var ctx = new SimpleRenderContext(layoutViewport, guiGraphics);
+                        pose.pushMatrix();
+                        pose.translate(x, y);
+                        var ctx = new SimpleRenderContext(guiGraphics);
                         content.render(ctx);
-                        pose.popPose();
+                        pose.popMatrix();
                     }
                 });
     }

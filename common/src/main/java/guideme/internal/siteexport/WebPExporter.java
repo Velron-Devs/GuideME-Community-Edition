@@ -122,7 +122,7 @@ public class WebPExporter implements AutoCloseable {
             if (rgbFrame.isNull()) {
                 throw new RuntimeException("Failed to allocate frame");
             }
-            rgbFrame.format(format.alpha ? avutil.AV_PIX_FMT_RGBA : avutil.AV_PIX_FMT_RGB0);
+            rgbFrame.format(format.alpha ? avutil.AV_PIX_FMT_BGRA : avutil.AV_PIX_FMT_BGR0);
             rgbFrame.width(codecContext.width());
             rgbFrame.height(codecContext.height());
             check(avutil.av_frame_get_buffer(rgbFrame, 0));
@@ -156,7 +156,7 @@ public class WebPExporter implements AutoCloseable {
         check(avutil.av_frame_make_writable(frame));
 
         // This is slow. We could reach into NativeImage's native pointer
-        var pixels = nativeImage.getPixelsRGBA();
+        var pixels = nativeImage.getPixels();
         var data = rgbFrame.data(0);
         for (int i = 0; i < pixels.length; i++) {
             data.putInt(i * 4L, pixels[i]);

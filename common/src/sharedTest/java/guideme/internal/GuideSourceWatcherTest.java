@@ -9,14 +9,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class GuideSourceWatcherTest {
     private static final String NAMESPACE = "testmod";
-    private static final ResourceLocation PAGE_ID = ResourceLocation.fromNamespaceAndPath(NAMESPACE,
+    private static final Identifier PAGE_ID = Identifier.fromNamespaceAndPath(NAMESPACE,
             "advanced/camo_crafting.md");
     private static final Duration CHANGE_TIMEOUT = Duration.ofSeconds(10);
 

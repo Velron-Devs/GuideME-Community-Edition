@@ -13,4 +13,12 @@ public interface GuideTooltip extends ExportableResourceProvider {
 
     List<ClientTooltipComponent> getLines();
 
+    /**
+     * @param maxWidth The width that is free beside the mouse, in pixels. Tooltips made of text should break lines that
+     *                 are wider.
+     */
+    default List<ClientTooltipComponent> getLines(int maxWidth) {
+        return getLines();
+    }
+
 }
