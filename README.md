@@ -38,7 +38,7 @@ The version is `<mod_version>+mc<minecraft_version>`. The mod id is `guideme`, a
 
 ## Layout
 
-One branch per Minecraft version (`Multi/1.21.1`), on the [MultiLoader NeoFabric template](https://github.com/ArrivedBog593/MultiLoader-NeoFabric-Template).
+One branch per Minecraft version (`Multi/1.21.1`, `Multi/26.1.2`), on the [MultiLoader NeoFabric template](https://github.com/ArrivedBog593/MultiLoader-NeoFabric-Template).
 
 | Folder | What goes there |
 |---|---|
