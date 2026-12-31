@@ -16,7 +16,7 @@ import {
   Texture,
   ZeroFactor,
 } from "three";
-import shaderInfos from "./shaderInfo.ts";
+import { ShaderProps } from "./shaderInfo.ts";
 import TextureManager from "./TextureManager.ts";
 import { ExpTransparency } from "@generated/scene/exp-transparency.ts";
 
@@ -64,6 +64,7 @@ export default async function loadMaterial(
   textureManager: TextureManager,
   expMaterial: ExpMaterial,
   texturesById: Map<string, Texture[]>,
+  shaderInfos: Map<string, ShaderProps>,
 ): Promise<Material> {
   const samplers: (Texture | null)[] = [];
   for (let i = 0; i < expMaterial.samplersLength(); ++i) {
@@ -101,7 +102,7 @@ export default async function loadMaterial(
   // These parameters are usually set via the shader
   const materialName = expMaterial.name();
   const shaderName = expMaterial.shaderName() ?? "none";
-  const shaderProps = shaderInfos[shaderName];
+  const shaderProps = shaderInfos.get(shaderName);
   const materialParams:
     | MeshLambertMaterialParameters
     | MeshBasicMaterialParameters = {};
@@ -112,9 +113,7 @@ export default async function loadMaterial(
     console.warn("Unknown shader: %s", shaderName);
     material = new MeshBasicMaterial({ color: "red" });
   } else {
-    if (shaderProps.alphaTest !== null) {
-      materialParams.alphaTest = shaderProps.alphaTest;
-    }
+    materialParams.alphaTest = shaderProps.alphaTest;
     materialParams.vertexColors = shaderProps.vertexColor;
 
     if (shaderProps.textured) {

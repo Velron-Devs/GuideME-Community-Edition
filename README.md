@@ -26,11 +26,11 @@ repositories {
 
 dependencies {
     // Fabric, with Loom:
-    implementation 'io.github.velron-devs:guideme-fabric:27.0.0+mc26.1.2'
+    implementation 'io.github.velron-devs:guideme-fabric:27.0.1+mc26.1.2'
     // NeoForge:
-    implementation 'io.github.velron-devs:guideme-neoforge:27.0.0+mc26.1.2'
+    implementation 'io.github.velron-devs:guideme-neoforge:27.0.1+mc26.1.2'
     // The shared code of a multiloader mod:
-    compileOnly 'io.github.velron-devs:guideme-common:27.0.0+mc26.1.2'
+    compileOnly 'io.github.velron-devs:guideme-common:27.0.1+mc26.1.2'
 }
 ```
 

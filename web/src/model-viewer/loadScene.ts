@@ -4,6 +4,7 @@ import { Group, Mesh, Texture } from "three";
 import TextureManager from "./TextureManager.ts";
 import loadGeometry from "./loadGeometry.ts";
 import loadMaterial from "./loadMaterial.ts";
+import loadShaderInfos from "./shaderInfo.ts";
 import decompress from "../decompress.ts";
 
 type LoadedScene = {
@@ -70,6 +71,7 @@ export default async function loadScene(
   const group = new Group();
   const texturesById = new Map<string, Texture[]>();
   const expScene = ExpScene.getRootAsExpScene(buf);
+  const shaderInfos = loadShaderInfos(expScene);
   for (let i = 0; i < expScene.meshesLength(); i++) {
     const expMesh = expScene.meshes(i);
     if (!expMesh) {
@@ -86,6 +88,7 @@ export default async function loadScene(
       textureManager,
       expMaterial,
       texturesById,
+      shaderInfos,
     );
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
