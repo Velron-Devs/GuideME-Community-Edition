@@ -55,7 +55,7 @@ def serverRunDirectory = file("../run/${minecraft_version}/fabric/server")
 
 loom {
     // The Fabric twin of common/'s META-INF/accesstransformer.cfg.
-    accessWidenerPath = project(':common').file("src/main/resources/${mod_id}.accesswidener")
+    accessWidenerPath = file("src/main/resources/${mod_id}.accesswidener")
 
     mods {
         guideme {

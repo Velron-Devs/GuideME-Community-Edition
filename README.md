@@ -26,11 +26,11 @@ repositories {
 
 dependencies {
     // Fabric, with Loom:
-    modImplementation 'io.github.velron-devs:guideme-fabric:22.0.1+mc1.21.1'
+    modImplementation 'io.github.velron-devs:guideme-fabric:22.0.2+mc1.21.1'
     // NeoForge:
-    implementation 'io.github.velron-devs:guideme-neoforge:22.0.1+mc1.21.1'
+    implementation 'io.github.velron-devs:guideme-neoforge:22.0.2+mc1.21.1'
     // The shared code of a multiloader mod:
-    compileOnly 'io.github.velron-devs:guideme-common:22.0.1+mc1.21.1'
+    compileOnly 'io.github.velron-devs:guideme-common:22.0.2+mc1.21.1'
 }
 ```
 
@@ -50,7 +50,7 @@ One branch per Minecraft version (`Multi/1.21.1`), on the [MultiLoader NeoFabric
 
 `common/` reaches what each loader does its own way through two interfaces, `IPlatformHelper` and `IClientPlatformHelper` (in `guideme.internal.platform.services`), which each loader module implements. For classes that need methods with the loader's own types, such as `RenderContext`, each loader module also has its own version of the interfaces in `common/src/stubs`, which only `common/` compiles against.
 
-A change to `common/`'s `META-INF/accesstransformer.cfg` needs the same change in `guideme.accesswidener`, which is what Fabric reads.
+A change to `common/`'s `META-INF/accesstransformer.cfg` needs the same change in `fabric/`'s `guideme.accesswidener`, which is what Fabric reads.
 
 ## Building
 
@@ -62,6 +62,57 @@ Gradle runs on Java 25 and compiles for Java 21; it downloads both if they are m
 - `./gradlew :fabric:runGuide` or `:neoforge:runGuide`: the game, straight into the test mod's guide; `runClient` and `runServer` start it normally.
 - `./gradlew :neoforge:runData`: regenerates `common/src/generated`.
 - `./gradlew publishToMavenLocal`: for another mod on this computer to try it. The release workflow puts each version in the `maven` branch. Both as `io.github.velron-devs:guideme-<loader>:<mod_version>+mc<minecraft_version>`.
+
+## Translations
+
+The files in `common/src/generated/resources/assets/guideme/lang/` are generated: change the classes in `guideme.internal.neoforge.data.localization` instead, and run `./gradlew :neoforge:runData`.
+
+- **English:** `GuideMELanguageProvider`, and `GuidebookText` for the texts of the guide's screen.
+- **Other languages:** one class each, in `languages/`. Leave out what is not translated, and the game shows it in English. `SpanishLanguageProvider` has every Spanish variant: Spain's texts, and what each of the others says differently.
+- **Order:** `GuideMELanguageOrder` sets the sections and groups of every file. A key without a place there is written at the end, with a warning.
+
+When GuideME adds a translation or changes a text, copy the new texts into the class.
+
+### Adding a language
+
+Polish, for example:
+
+1. Create `languages/PolishLanguageProvider.java`, with the [code of the language](https://minecraft.wiki/w/Language) in lowercase:
+
+   ```java
+   package guideme.internal.neoforge.data.localization.languages;
+
+   import guideme.internal.GuideME;
+   import guideme.internal.neoforge.data.localization.GuideMELanguageOrder;
+   import guideme.internal.neoforge.data.localization.OrderedLanguageProvider;
+   import net.minecraft.data.PackOutput;
+
+   public final class PolishLanguageProvider extends OrderedLanguageProvider {
+       public PolishLanguageProvider(PackOutput output) {
+           super(output, GuideME.MOD_ID, "pl_pl", GuideMELanguageOrder.ORDER);
+       }
+
+       @Override
+       protected void addTranslations() {
+           add("guideme.guidebook.Search", "Szukaj");
+       }
+   }
+   ```
+
+   The keys are those of the generated `en_us.json`. They can go in any order, since `GuideMELanguageOrder` sorts them. Keep the codes inside the texts, such as `%s`, and do not copy the English text of what is not translated: it would not change when the original does.
+
+2. Register it in `gatherData`, in `GuideMENeoForgeClient`, next to the other languages:
+
+   ```java
+   gen.addProvider(event.includeClient(), new PolishLanguageProvider(packOutput));
+   ```
+
+3. Run `./gradlew spotlessApply :neoforge:runData`, which writes `pl_pl.json`.
+4. Commit the class, `GuideMENeoForgeClient` and the generated file.
+
+For a variant of Spanish, add its code to `SpanishLanguageProvider` with a method like `changeForMexico()`, which only lists what differs from Spain: `replace("key", "text");`, and register it like the others.
+
+This is only GuideME's own interface. The guides belong to the mods that show them: how to translate their pages is in [GuideME's documentation](https://guideme.appliedenergistics.org/translation).
 
 ## Bringing changes from GuideME
 

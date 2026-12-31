@@ -30,6 +30,11 @@ public class ItemTooltip implements GuideTooltip {
     }
 
     @Override
+    public List<ClientTooltipComponent> getLines(int maxWidth) {
+        return TooltipText.wrap(Screen.getTooltipFromItem(Minecraft.getInstance(), stack), maxWidth);
+    }
+
+    @Override
     public void exportResources(ResourceExporter exporter) {
         exporter.referenceItem(stack);
     }

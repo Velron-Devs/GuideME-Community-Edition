@@ -6,7 +6,7 @@
 
   "key.guideme.category": "GuideME",
   "key.guideme.guide": "Abrir guía para objetos",
-  "guideme.guidebook.HoldToShow": "Mantén presionado [%s] para abrir la guía",
+  "guideme.guidebook.HoldToShow": "Mantén pulsado [%s] para abrir la guía",
 
   "_comment.screen": "Guide screen",
   "guideme.guidebook.Search": "Buscar",
@@ -42,7 +42,7 @@
   "guideme.configuration.adaptiveScaling": "Escala adaptable de la interfaz",
   "guideme.configuration.fullWidthLayout": "Diseño de ancho completo",
 
-  "guideme.configuration.guide": "Guías",
+  "guideme.configuration.guides": "Guías",
   "guideme.configuration.ignoreTranslatedGuides": "Ignorar las traducciones de las guías",
   "guideme.configuration.ignoreTranslatedGuides.tooltip": "Carga siempre la versión original de las guías de GuideME, sin importar el idioma seleccionado en la interfaz",
   "guideme.configuration.hideMissingRecipeErrors": "Ocultar los errores de recetas no encontradas",

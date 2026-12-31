@@ -8,6 +8,7 @@ import guideme.layout.FontMetrics;
 import guideme.layout.LayoutContext;
 import guideme.style.ResolvedTextStyle;
 import guideme.style.TextAlignment;
+import guideme.style.WhiteSpaceMode;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 
@@ -68,7 +69,24 @@ class LineBuilderTest {
                 "A Bを変", "更す");
     }
 
+    /**
+     * The width of a line doesn't count for the lines after an explicit line break.
+     */
+    @Test
+    void testExplicitLineBreaksStartANewWidth() {
+        var lines = getLines(WhiteSpaceMode.PRE_WRAP, 10, "AA BB CC\nDD EE FF\nGG HH II");
+
+        assertThat(lines).extracting(this::getTextContent).containsExactly(
+                "AA BB CC",
+                "DD EE FF",
+                "GG HH II");
+    }
+
     private static ArrayList<Line> getLines(int charsPerLine, String... textChunks) {
+        return getLines(WhiteSpaceMode.NORMAL, charsPerLine, textChunks);
+    }
+
+    private static ArrayList<Line> getLines(WhiteSpaceMode whiteSpace, int charsPerLine, String... textChunks) {
         var lines = new ArrayList<Line>();
         var floats = new ArrayList<LineBlock>();
         var context = new LayoutContext(new MockFontMetrics());
@@ -77,6 +95,7 @@ class LineBuilderTest {
         for (String textChunk : textChunks) {
             var flowContent = new LytFlowText();
             flowContent.setText(textChunk);
+            flowContent.modifyStyle(style -> style.whiteSpace(whiteSpace));
             flowContent.setParent(new LytFlowSpan());
             lineBuilder.accept(flowContent);
         }

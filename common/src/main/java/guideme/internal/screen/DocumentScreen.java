@@ -38,6 +38,9 @@ import org.slf4j.LoggerFactory;
 public abstract class DocumentScreen extends IndepentScaleScreen implements GuideUiHost {
     private static final Logger LOG = LoggerFactory.getLogger(DocumentScreen.class);
 
+    // Space kept free between tooltips and the edge of the screen, which also fits their frame
+    private static final int TOOLTIP_MARGIN = 4;
+
     private static final DashPattern DEBUG_NODE_OUTLINE = new DashPattern(1f, 4, 3, 0xFFFFFFFF, 500);
     private static final DashPattern DEBUG_CONTENT_OUTLINE = new DashPattern(0.5f, 2, 1, 0x7FFFFFFF, 500);
     private static final ColorValue DEBUG_HOVER_OUTLINE_COLOR = new ConstantColor(0x7FFFFF00);
@@ -525,7 +528,11 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
 
     private void renderTooltip(GuiGraphics guiGraphics, GuideTooltip tooltip, int mouseX, int mouseY) {
         var minecraft = Minecraft.getInstance();
-        var clientLines = tooltip.getLines();
+        // The tooltip goes to the right of the mouse, or to its left if it doesn't fit there
+        int spaceRight = this.width - TOOLTIP_MARGIN - (mouseX + 12);
+        int spaceLeft = mouseX - 16 - TOOLTIP_MARGIN;
+        int iconWidth = tooltip.getIcon().isEmpty() ? 0 : 18;
+        var clientLines = tooltip.getLines(Math.max(spaceLeft, spaceRight) - iconWidth);
 
         if (clientLines.isEmpty()) {
             return;
@@ -546,13 +553,14 @@ public abstract class DocumentScreen extends IndepentScaleScreen implements Guid
 
         int x = mouseX + 12;
         int y = mouseY - 12;
-        if (x + frameWidth > this.width) {
-            x -= 28 + frameWidth;
+        if (frameWidth > spaceRight) {
+            x = Math.max(TOOLTIP_MARGIN, mouseX - 16 - frameWidth);
         }
 
         if (y + frameHeight + 6 > this.height) {
             y = this.height - frameHeight - 6;
         }
+        y = Math.max(TOOLTIP_MARGIN, y);
 
         int zOffset = 400;
 

@@ -1,22 +1,24 @@
-package guideme.internal.neoforge.data;
+package guideme.internal.neoforge.data.localization;
 
 import guideme.internal.GuideME;
 import guideme.internal.GuidebookText;
 import guideme.internal.data.LocalizationEnum;
 import java.util.Map;
 import net.minecraft.data.PackOutput;
-import net.neoforged.neoforge.common.data.LanguageProvider;
 
-public final class GuideMELanguageProvider extends LanguageProvider {
+/**
+ * English. The order of the texts is in {@link GuideMELanguageOrder}.
+ */
+public final class GuideMELanguageProvider extends OrderedLanguageProvider {
     public GuideMELanguageProvider(PackOutput gen) {
-        super(gen, GuideME.MOD_ID, "en_us");
+        super(gen, GuideME.MOD_ID, "en_us", GuideMELanguageOrder.ORDER);
     }
 
     @Override
     protected void addTranslations() {
         addEnum(GuidebookText.class);
 
-        addItem(GuideME.GUIDE_ITEM, "Guide");
+        add("item.guideme.guide", "Guide");
 
         add("key.guideme.category", "GuideME");
         add("key.guideme.guide", "Open Guide for Items");
@@ -26,7 +28,7 @@ public final class GuideMELanguageProvider extends LanguageProvider {
 
     private void addConfigTranslations() {
         var translations = Map.of(
-                "guide", "Guides",
+                "guides", "Guides",
                 "ignoreTranslatedGuides", "Ignore Guide Translations",
                 "ignoreTranslatedGuides.tooltip",
                 "Always load the original version of GuideME guides, regardless of the currently selected UI language",
@@ -47,10 +49,5 @@ public final class GuideMELanguageProvider extends LanguageProvider {
         for (var enumConstant : localizedEnum.getEnumConstants()) {
             add(enumConstant.getTranslationKey(), enumConstant.getEnglishText());
         }
-    }
-
-    @Override
-    public String getName() {
-        return "GuideME Translations";
     }
 }

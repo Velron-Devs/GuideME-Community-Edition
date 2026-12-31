@@ -8,8 +8,9 @@ import guideme.internal.command.GuideClientCommand;
 import guideme.internal.command.StructureCommands;
 import guideme.internal.hotkey.OpenGuideHotkey;
 import guideme.internal.item.GuideItem;
-import guideme.internal.neoforge.data.GuideMELanguageProvider;
 import guideme.internal.neoforge.data.GuideMEModelProvider;
+import guideme.internal.neoforge.data.localization.GuideMELanguageProvider;
+import guideme.internal.neoforge.data.localization.languages.SpanishLanguageProvider;
 import guideme.internal.neoforge.item.GuideItemDispatchModelLoader;
 import guideme.render.GuiAssets;
 import guideme.scene.GuidebookLevelRenderer;
@@ -115,6 +116,8 @@ public class GuideMENeoForgeClient {
         var gen = event.getGenerator();
         var packOutput = gen.getPackOutput();
         gen.addProvider(event.includeClient(), new GuideMELanguageProvider(packOutput));
+        gen.addProvider(event.includeClient(), new SpanishLanguageProvider(packOutput, SpanishLanguageProvider.SPAIN));
+        gen.addProvider(event.includeClient(), new SpanishLanguageProvider(packOutput, SpanishLanguageProvider.MEXICO));
         gen.addProvider(event.includeClient(), new GuideMEModelProvider(packOutput, event.getExistingFileHelper()));
     }
 

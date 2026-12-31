@@ -44,24 +44,31 @@ class NeoForgeClientConfig implements ClientConfig {
         spec = builder.build();
     }
 
+    /**
+     * NeoForge doesn't give any value before it has read the file, but guides can be loaded before that.
+     */
+    private boolean get(ModConfigSpec.BooleanValue setting) {
+        return spec.isLoaded() ? setting.getAsBoolean() : setting.getDefault();
+    }
+
     @Override
     public boolean ignoreTranslatedGuides() {
-        return ignoreTranslatedGuides.getAsBoolean();
+        return get(ignoreTranslatedGuides);
     }
 
     @Override
     public boolean hideMissingRecipeErrors() {
-        return hideMissingRecipeErrors.getAsBoolean();
+        return get(hideMissingRecipeErrors);
     }
 
     @Override
     public boolean adaptiveScaling() {
-        return adaptiveScaling.getAsBoolean();
+        return get(adaptiveScaling);
     }
 
     @Override
     public boolean fullWidthLayout() {
-        return fullWidthLayout.getAsBoolean();
+        return get(fullWidthLayout);
     }
 
     @Override
@@ -72,6 +79,6 @@ class NeoForgeClientConfig implements ClientConfig {
 
     @Override
     public boolean showDebugGuiOverlays() {
-        return showDebugGuiOverlays.getAsBoolean();
+        return get(showDebugGuiOverlays);
     }
 }
